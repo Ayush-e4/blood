@@ -27,3 +27,17 @@ test "a saved recording reads back the same" {
         assert std.json.encode(back) == text
     }
 }
+
+priv fn load_error(path: str) -> str needs { std.sys.Fs } {
+    try { load(path)?; "" } catch { Unreadable { message } => message }
+}
+
+test "explains files it cannot use" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("/new.relive", std.bytes.of_str("{\"version\":99}"))?
+        std.sys.Fs.write("/bad.relive", std.bytes.of_str("hello"))?
+        assert load_error("/none.relive").contains("could not read")
+        assert load_error("/new.relive").contains("newer relive")
+        assert load_error("/bad.relive").contains("not a relive recording")
+    }
+}

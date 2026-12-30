@@ -1,0 +1,58 @@
+/// Records the sample shop's bug, stops the shop, and replays the file.
+namespace relive.cli
+
+priv fn settle(mut r: relive.record.Recorder, mut b: relive.cdp.Browser, quiet_ms: u64)
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    while b.next_event(quiet_ms * 1_000_000)? is .Some(event) { r.handle(mut b, event)? }
+}
+
+/// Uses the shop as a person would, until the coupon bug happens.
+priv fn record_bug(profile: str, file: str)
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
+    fails { relive.cdp.Error, std.Malformed, std.json.Bad, std.sys.IoError } {
+    let shop = relive.sample.Shop.open()?
+    defer shop.close()
+    let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile, true)?
+    defer browser.close()
+    let session = browser.attach()?
+    let recorder = relive.record.Recorder.start(mut browser, session, shop.url())?
+    settle(mut recorder, mut browser, 700)?
+    for script in [
+        "document.querySelector('[data-testid=add-1]').click()",
+        "code.value = 'OLD'; code.dispatchEvent(new Event('input', { bubbles: true }))",
+        "document.querySelector('#apply').click()",
+    ] {
+        browser.send(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(script)}}")?
+        settle(mut recorder, mut browser, 400)?
+    }
+    recorder.recording.save(file)?
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "the same bug happens again with the server off" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        record_bug(folder.join("profile")?, file)?
+        let outcome = try_run(["replay", file, "--headless"])?
+        assert outcome.text.contains("Same bug again: TypeError")
+        assert outcome.code == 0
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "says so when the bug does not happen" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        record_bug(folder.join("profile")?, file)?
+        let changed = relive.recording.load(file)?
+        changed.steps.truncate(1)
+        changed.save(file)?
+        let outcome = try_run(["replay", file, "--headless"])?
+        assert outcome.text.contains("did not happen again")
+        assert outcome.code == 1
+    }
+}

@@ -1,0 +1,55 @@
+/// `relive replay`: repeats a recording and says whether the bug happened again.
+namespace relive.cli
+
+priv const MILLI: u64 = 1_000_000
+/// Long enough for a person to follow what happens in the window.
+priv const WATCHABLE: u64 = 500 * MILLI
+
+priv fn report(recording: relive.recording.Recording, player: relive.replay.Player) -> u8
+    needs { std.sys.Stdio } fails { std.sys.IoError } {
+    for request in player.missing() {
+        std.sys.Stdio.eprintln("relive: the recording has no reply for $request")
+    }
+    match relive.replay.judge(recording.errors, player.errors) {
+        .SameBug(error) => {
+            std.sys.Stdio.write_out("Same bug again: $error\n")?
+            0
+        }
+        .NotSeen(error) => {
+            std.sys.Stdio.write_out("This error did not happen again: $error\n")?
+            1
+        }
+        .NothingToCompare => {
+            std.sys.Stdio.write_out("Replayed ${recording.steps.len()} steps. The recording has no script errors to compare.\n")?
+            0
+        }
+    }
+}
+
+pub fn replay(args: Vec<str>) -> u8
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { relive.cdp.Error, relive.recording.Unreadable, std.json.Bad, std.sys.IoError } {
+    let headless = args.contains("--headless")
+    let files = [a.clone() for a in args if !a.starts_with("--")]
+    let recording = relive.recording.load(files.get_cloned(1) ?? DEFAULT_FILE)?
+    let chrome = relive.cdp.find_chrome()?
+    let profile = relive.cdp.make_profile()?
+    defer relive.cdp.remove_profile(profile)
+    let browser = relive.cdp.Browser.launch(chrome, profile, headless)?
+    defer browser.close()
+    let session = browser.attach()?
+    let answers = relive.replay.Answers.new(recording.responses.clone())
+    let player = relive.replay.Player.start(mut browser, session, recording.start_url, move answers)?
+    player.settle(mut browser, 300 * MILLI)?
+    for step in recording.steps {
+        if !headless { player.settle(mut browser, WATCHABLE)? }
+        player.play(mut browser, step)?
+    }
+    player.settle(mut browser, 700 * MILLI)?
+    let code = report(recording, player)?
+    if !headless {
+        std.sys.Stdio.write_out("Close the tab when you are done looking.\n")?
+        player.stay_open(mut browser)?
+    }
+    code
+}

@@ -1,0 +1,30 @@
+namespace relive.replay
+
+priv fn saved(url: str, post_data: str, body: str) -> relive.recording.Response {
+    relive.recording.Response {
+        method: "GET", url: url.clone(), post_data: post_data.clone(), failed: false,
+        status: 200, headers: [], body_base64: body.clone(),
+    }
+}
+
+test "repeated requests get their replies in order, then the last one again" {
+    let a = Answers.new([saved("/n", "", "1"), saved("/x", "", "x"), saved("/n", "", "2")])
+    assert (a.pick("GET", "/n", "") ?? 9) == 0
+    assert (a.pick("GET", "/n", "") ?? 9) == 2
+    assert (a.pick("GET", "/n", "") ?? 9) == 2
+    assert a.missing.is_empty()
+}
+
+test "a request must match its method and body too" {
+    let a = Answers.new([saved("/n", "a", "1")])
+    assert a.pick("GET", "/n", "b") is .None
+    assert a.pick("POST", "/n", "a") is .None
+    assert a.missing[0] == "GET /n"
+    assert a.missing.len() == 2
+}
+
+test "judges whether the bug came back" {
+    assert judge([], ["x"]) is .NothingToCompare
+    assert judge(["a"], []) is .NotSeen(_)
+    assert judge(["a"], ["b", "a"]) is .SameBug(_)
+}
