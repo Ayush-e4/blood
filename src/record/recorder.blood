@@ -16,7 +16,7 @@ pub struct Recorder {
 
 /// Opens `url` in the attached tab and starts watching it.
 pub fn Recorder.start(mut b: relive.cdp.Browser, session: str, url: str) -> Recorder
-    needs { std.sys.Clock } fails { relive.cdp.Error } {
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     b.call(session, "Page.enable", "{}")?
     b.call(session, "Runtime.enable", "{}")?
     b.call(session, "Network.enable", "{}")?
@@ -31,9 +31,19 @@ pub fn Recorder.start(mut b: relive.cdp.Browser, session: str, url: str) -> Reco
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$script}")?
     let patterns = "{\"patterns\":[{\"urlPattern\":\"*\",\"requestStage\":\"Response\"}]}"
     b.call(session, "Fetch.enable", patterns)?
+    recording.time_zone = read_text(mut b, session, "Intl.DateTimeFormat().resolvedOptions().timeZone")?
+    recording.locale = read_text(mut b, session, "Intl.DateTimeFormat().resolvedOptions().locale")?
+    recording.started_wall_ms = std.time.wall_ns() / 1_000_000
     let started = std.sys.Clock.now()
     b.send(session, "Page.navigate", "{\"url\":${std.json.encode(url)}}")?
     Recorder { recording, session: session.clone(), started, socket_ids: [] }
+}
+
+/// Runs a script and returns the text it gives.
+priv fn read_text(mut b: relive.cdp.Browser, session: str, script: str) -> str
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    let reply = b.call(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(script)}}")?
+    std.json.Cursor.new(std.bytes.of_str(reply)).field("result")?.str_or("value", "")?
 }
 
 priv fn Recorder.now_ms(r: Recorder) -> u64 needs { std.sys.Clock } {

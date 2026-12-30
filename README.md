@@ -50,7 +50,7 @@ python3 examples/cart/server.py
 
 - Tested on macOS (Apple silicon) and Linux (x86-64), not on Windows
 - Only script errors are compared, so a page that merely looks wrong is not detected
-- The date is not reproduced. Pace, reply order and random numbers are
+- Dates, time zones and random numbers are not repeated inside workers
 - Server-sent events, file uploads and extra tabs are not recorded
 
 ## Contributing

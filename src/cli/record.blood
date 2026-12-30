@@ -10,7 +10,7 @@ pub fn full_url(typed: str) -> str {
 
 pub fn record(args: Vec<str>) -> u8
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
-    fails { relive.cdp.Error, std.sys.IoError } {
+    fails { relive.cdp.Error, std.json.Bad, std.sys.IoError } {
     let .Some(typed) = args.get_cloned(1) else {
         std.sys.Stdio.eprintln("relive: which page? For example: relive record localhost:3000")
         return 2

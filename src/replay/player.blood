@@ -51,6 +51,12 @@ pub fn Player.start(mut b: relive.cdp.Browser, session: str, recording: relive.r
     let script = std.json.encode(SOCKET_SCRIPT)
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$script}")?
     b.call(session, "Fetch.enable", "{\"patterns\":[{\"urlPattern\":\"*\"}]}")?
+    b.call(session, "Emulation.setTimezoneOverride", "{\"timezoneId\":${std.json.encode(recording.time_zone)}}")?
+    let locale = std.json.encode(recording.locale.replace("-", "_"))
+    b.call(session, "Emulation.setLocaleOverride", "{\"locale\":$locale}")?
+    let offset = recording.started_wall_ms - std.time.wall_ns() / 1_000_000
+    let clock = std.json.encode(relive.recording.clock_script(offset))
+    b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$clock}")?
     let started = std.sys.Clock.now()
     b.send(session, "Page.navigate", "{\"url\":${std.json.encode(recording.start_url)}}")?
     Player {
