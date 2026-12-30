@@ -1,0 +1,21 @@
+namespace relive.cli
+
+test "lists steps, replies and errors" {
+    let r = relive.recording.Recording.new("http://localhost:3000/")
+    r.add_step(relive.recording.Step { kind: "click", selector: "#buy", value: "", at_ms: 1 })
+    r.add_step(relive.recording.Step { kind: "input", selector: "#code", value: "OLD", at_ms: 2 })
+    r.responses.push(relive.recording.Response {
+        method: "GET", url: "http://localhost:3000/", post_data: "", failed: false,
+        status: 200, headers: [], body_base64: "",
+    })
+    let text = summary(r)
+    assert text.contains("1. click #buy\n")
+    assert text.contains("2. type \"OLD\" in #code\n")
+    assert text.contains("200 GET http://localhost:3000/\n")
+    assert text.ends_with("Errors:\n  none\n")
+}
+
+test "adds http to a bare address only" {
+    assert full_url("localhost:3000") == "http://localhost:3000"
+    assert full_url("https://a.test/") == "https://a.test/"
+}
