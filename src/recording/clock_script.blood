@@ -1,0 +1,16 @@
+/// Moves a page's calendar, so a replay happens on the day of the recording.
+namespace relive.recording
+
+/// The page still sees time pass normally. Dates made from given values are left alone.
+priv const CLOCK_TEMPLATE: str = r#"(() => {
+  const Real = Date, realNow = Date.now;
+  Real.now = () => realNow() + OFFSET;
+  window.Date = new Proxy(Real, {
+    construct: (target, args, made) => Reflect.construct(target, args.length ? args : [Real.now()], made),
+    apply: () => new Real(Real.now()).toString(),
+  });
+  Real.prototype.constructor = window.Date;
+})()"#
+
+/// The script to run in every page before the app's own code.
+pub fn clock_script(offset_ms: i64) -> str { CLOCK_TEMPLATE.replace("OFFSET", "($offset_ms)") }

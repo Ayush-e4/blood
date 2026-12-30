@@ -59,6 +59,10 @@ pub struct Socket {
 pub struct Recording {
     pub version: u64
     pub start_url: str
+    /// When it started, in milliseconds since 1970, and the user's time zone and language.
+    pub started_wall_ms: i64
+    pub time_zone: str
+    pub locale: str
     /// Typing is one step per change, so searches that run while typing are repeated too.
     pub steps: Vec<Step>
     /// In the order the page received them.
@@ -75,6 +79,7 @@ pub struct Recording {
 pub fn Recording.new(start_url: str) -> Recording {
     Recording {
         version: FORMAT_VERSION, start_url: start_url.clone(),
+        started_wall_ms: 0, time_zone: "", locale: "",
         steps: [], responses: [], errors: [], last_error_ms: 0, sockets: [], seed: 1,
     }
 }

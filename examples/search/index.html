@@ -4,7 +4,7 @@
 <style>body{font:16px system-ui;max-width:30rem;margin:3rem auto}button,input{font:inherit;padding:.3rem .7rem}</style>
 <h1>Search</h1>
 <input id="box" placeholder="Search"> <button id="profile">Profile</button>
-<button id="edit">Edit</button> <button id="job">Run job</button>
+<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button>
 <p id="out"></p>
 <script>
 const get = async (path) => (await fetch(path)).json();
@@ -24,5 +24,11 @@ edit.onclick = () => setTimeout(() => { throw new Error("The edit lock ran out")
 job.onclick = () => {
   const check = async () => { out.textContent = (await get("/api/job")).steps.length; setTimeout(check, 400); };
   check();
+};
+// Bug 5: on 29 February, the same day next year does not exist.
+renew.onclick = () => {
+  const now = new Date(), next = new Date(now.getFullYear() + 1, now.getMonth(), now.getDate());
+  if (next.getMonth() !== now.getMonth()) throw new Error("Cannot renew on " + now.toLocaleDateString());
+  out.textContent = next.toLocaleDateString();
 };
 </script>

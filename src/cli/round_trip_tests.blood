@@ -125,6 +125,27 @@ test "waits for an error that comes late" {
 }
 
 @tag("chrome") @timeout(ms: 60000)
+test "a replay happens on the recorded day, in the recorded time zone and language" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        record_bug("search", ["renew.click()"], 150, folder.join("profile")?, file)?
+        let r = relive.recording.load(file)?
+        let age_ms = std.time.wall_ns() / 1_000_000 - r.started_wall_ms
+        assert age_ms > 0 && age_ms < 60_000
+        assert r.time_zone != "" && r.locale != ""
+        // Noon on 28 February 2024 in London is already 29 February on Kiritimati.
+        r.started_wall_ms = 1_709_121_600_000
+        r.time_zone = "Pacific/Kiritimati"
+        r.locale = "de-DE"
+        r.errors = ["Error: Cannot renew on 29.2.2024"]
+        r.save(file)?
+        assert try_run(["replay", file, "--headless"])?.text.contains("Same bug again")
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
 test "a page that arrives late does not block the replay" {
     provide { std.sys.Host } {
         let folder = std.r#test.TempDir.with_prefix("relive")?

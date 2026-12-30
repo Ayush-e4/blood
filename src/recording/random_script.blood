@@ -3,7 +3,7 @@ namespace relive.recording
 
 /// Each function has its own sequence, so an extra call to one does not shift the others. The
 /// sequences also differ between page loads, or an app would create the same ids twice.
-priv const TEMPLATE: str = r#"(() => {
+priv const RANDOM_TEMPLATE: str = r#"(() => {
   if (window.top !== window) return;
   let load = 0;
   try {
@@ -50,4 +50,4 @@ priv const TEMPLATE: str = r#"(() => {
 })()"#
 
 /// The script to run in every page before the app's own code.
-pub fn random_script(seed: u64) -> str { TEMPLATE.replace("SEED", "$seed") }
+pub fn random_script(seed: u64) -> str { RANDOM_TEMPLATE.replace("SEED", "$seed") }
