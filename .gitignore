@@ -1,0 +1,7 @@
+.blood/
+*.o
+*.exe
+.DS_Store
+/build/
+/relive
+*.relive

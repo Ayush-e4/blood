@@ -1,0 +1,10 @@
+/// The program entry point.
+namespace relive
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    try {
+        relive.cli.run(std.os.args())?
+    } catch {
+        std.sys.IoError { .. } => 1,
+    }
+}

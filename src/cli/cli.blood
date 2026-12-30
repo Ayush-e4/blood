@@ -1,0 +1,32 @@
+/// Reads the command line and picks what to run.
+namespace relive.cli
+
+pub const VERSION: str = "0.1.0"
+
+pub const USAGE: str = """
+relive: record a bug in your local web app, then replay it anywhere
+
+usage:
+  relive --version    print the version
+  relive --help       print this help
+
+"""
+
+/// Runs the command in `args` and returns the process exit code.
+pub fn run(args: Vec<str>) -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let command = args.get_cloned(0) ?? "--help"
+    match command {
+        "--version" => {
+            std.sys.Stdio.write_out("relive $VERSION\n")?
+            0
+        }
+        "--help" | "-h" | "help" => {
+            std.sys.Stdio.write_out(USAGE)?
+            0
+        }
+        _ => {
+            std.sys.Stdio.eprintln("relive: unknown command '$command' (try --help)")
+            2
+        }
+    }
+}
