@@ -3,7 +3,12 @@ namespace relive.cli
 
 priv fn settle(mut r: relive.record.Recorder, mut b: relive.cdp.Browser, quiet_ms: u64)
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
-    while b.next_event(quiet_ms * 1_000_000)? is .Some(event) { r.handle(mut b, event)? }
+    while b.next_event(quiet_ms * 1_000_000)? is .Some(event) {
+        r.handle(mut b, event)?
+        if event.method == "Page.javascriptDialogOpening" {
+            let _ = b.send(event.session, "Page.handleJavaScriptDialog", "{\"accept\":true,\"promptText\":\"Ada\"}")?
+        }
+    }
 }
 
 priv fn coupon_bug() -> Vec<str> {
@@ -160,5 +165,12 @@ test "a page that arrives late does not block the replay" {
         let began = std.sys.Clock.now()
         assert try_run(["replay", file, "--headless"])?.text.contains("Same bug again")
         assert std.sys.Clock.now() - began < 15_000_000_000
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "pop-up questions get the same answers" {
+    provide { std.sys.Host } {
+        assert search_bug(["rename.click()"], 150)?.contains("Same bug again: Error: The name Ada is taken")
     }
 }

@@ -1,0 +1,44 @@
+/// Gives pop-up questions the answers the user gave.
+namespace relive.replay
+
+pub struct Dialogs {
+    priv saved: Vec<relive.recording.Dialog>
+    /// How many have been answered.
+    priv done: u64
+    priv open: bool
+    /// The open one only asks whether to leave the page.
+    priv leaving: bool
+}
+
+pub fn Dialogs.new(move saved: Vec<relive.recording.Dialog>) -> Dialogs {
+    Dialogs { saved, done: 0, open: false, leaving: false }
+}
+
+/// Handles `Page.javascriptDialogOpening`.
+pub fn Dialogs.opened(mut d: Dialogs, params: str) fails { std.json.Bad } {
+    d.open = true
+    d.leaving = std.json.Cursor.new(std.bytes.of_str(params)).str_or("type", "")? == "beforeunload"
+}
+
+/// The answer to give now, if a question is open and its moment has come. A question that was not
+/// recorded is cancelled at once, unless it asks to leave the page. The page waits until then.
+pub fn Dialogs.take_due(mut d: Dialogs, now_ms: u64) -> Option<relive.recording.Dialog> {
+    if !d.open { return .None }
+    let answer = relive.recording.Dialog { message: "", accepted: d.leaving, text: "", at_ms: 0 }
+    if d.done < d.saved.len() {
+        if d.saved[d.done].at_ms > now_ms { return .None }
+        answer = d.saved[d.done].clone()
+        d.done += 1
+    }
+    d.open = false
+    .Some(answer)
+}
+
+/// Sends the answer that is due.
+pub fn Dialogs.send_due(mut d: Dialogs, mut b: relive.cdp.Browser, session: str, now_ms: u64)
+    fails { relive.cdp.Error } {
+    if d.take_due(now_ms) is .Some(answer) {
+        let params = "{\"accept\":${answer.accepted},\"promptText\":${std.json.encode(answer.text)}}"
+        let _ = b.send(session, "Page.handleJavaScriptDialog", params)?
+    }
+}

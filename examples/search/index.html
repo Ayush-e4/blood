@@ -4,7 +4,7 @@
 <style>body{font:16px system-ui;max-width:30rem;margin:3rem auto}button,input{font:inherit;padding:.3rem .7rem}</style>
 <h1>Search</h1>
 <input id="box" placeholder="Search"> <button id="profile">Profile</button>
-<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button>
+<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button> <button id="rename">Rename</button>
 <p id="out"></p>
 <script>
 const get = async (path) => (await fetch(path)).json();
@@ -30,5 +30,10 @@ renew.onclick = () => {
   const now = new Date(), next = new Date(now.getFullYear() + 1, now.getMonth(), now.getDate());
   if (next.getMonth() !== now.getMonth()) throw new Error("Cannot renew on " + now.toLocaleDateString());
   out.textContent = next.toLocaleDateString();
+};
+// Bug 6: a new name is only checked after the user has confirmed it.
+rename.onclick = () => {
+  const name = prompt("New name?");
+  if (confirm("Rename to " + name + "?")) throw new Error("The name " + name + " is taken");
 };
 </script>
