@@ -134,6 +134,7 @@ pub fn Browser.close(move b: Browser) needs { std.sys.Process } {
     let bytes = std.bytes.Bytes.new()
     bytes.push_str(encode_command(999_999_999, "", "Browser.close", "{}"))
     bytes.push_byte(0)
+    // Chrome may already be gone. `abort` below cleans up either way.
     let _ = try child.write_all(bytes.view_of())
     let _ = try child.wait_within(5 * SECOND)
     child.abort()
