@@ -10,6 +10,7 @@ usage:
   relive record URL [FILE]    record a bug (default file: bug.relive)
   relive replay [FILE]        replay it, without the real server
       --headless              do not show a window
+  relive show [FILE]          list what a recording holds
   relive doctor               check that Chrome works with relive
   relive --version            print the version
   relive --help               print this help
@@ -24,6 +25,7 @@ pub fn run(args: Vec<str>) -> u8
     match command {
         "record" => record(args)?,
         "replay" => replay(args)?,
+        "show" => show(args)?,
         "doctor" => {
             doctor()?
             0

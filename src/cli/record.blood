@@ -31,5 +31,6 @@ pub fn record(args: Vec<str>) -> u8
     let recording = recorder.recording
     recording.save(path)?
     std.sys.Stdio.write_out("Saved $path: ${recording.steps.len()} steps, ${recording.responses.len()} replies, ${recording.errors.len()} errors\n")?
+    std.sys.Stdio.write_out("Send this file to share the bug. It may include logins and keys used in this session.\n")?
     0
 }

@@ -1,0 +1,34 @@
+/// `relive show`: prints what a recording holds, so it can be checked before sharing.
+namespace relive.cli
+
+priv fn describe(step: relive.recording.Step) -> str {
+    match step.kind {
+        "click" => "click ${step.selector}",
+        "input" => "type ${std.json.encode(step.value)} in ${step.selector}",
+        "select" => "choose ${std.json.encode(step.value)} in ${step.selector}",
+        "enter" => "press Enter in ${step.selector}",
+        other => "$other ${step.selector}",
+    }
+}
+
+/// The whole report for one recording.
+pub fn summary(r: relive.recording.Recording) -> str {
+    let out = "Page: ${r.start_url}\n\nSteps:\n"
+    for i in 0..r.steps.len() { out.push("  ${i + 1}. ${describe(r.steps[i])}\n") }
+    out.push("\nReplies:\n")
+    for reply in r.responses {
+        let status = if reply.failed { "failed" } else { "${reply.status}" }
+        out.push("  $status ${reply.method} ${reply.url}\n")
+    }
+    out.push("\nErrors:\n")
+    if r.errors.is_empty() { out.push("  none\n") }
+    for error in r.errors { out.push("  $error\n") }
+    out
+}
+
+pub fn show(args: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio }
+    fails { relive.recording.Unreadable, std.sys.IoError } {
+    let recording = relive.recording.load(args.get_cloned(1) ?? DEFAULT_FILE)?
+    std.sys.Stdio.write_out(summary(recording))?
+    0
+}

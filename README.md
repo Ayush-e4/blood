@@ -4,4 +4,55 @@ Record a bug in your local web app, then replay it anywhere.
 
 > "It works on my machine" is dead. Send the bug, not a screenshot.
 
-Written in [Blood](https://blood-lang.org). Early and experimental.
+```sh
+relive record localhost:3000    # use your app until the bug happens, then close the tab
+relive replay bug.relive        # watch it happen again, with your server off
+```
+
+One small program, written in [Blood](https://blood-lang.org). It runs on your computer, needs no
+account, and never opens a network port. **Early and experimental.**
+
+## How it works
+
+`record` opens your app in a separate Chrome with an empty profile. It saves what you do, every
+reply the page receives, and any script errors, all in one `.relive` file.
+
+`replay` repeats those steps in a fresh Chrome and answers every request from the file. Whoever
+opens it needs relive and Chrome, but not your server, database or code.
+
+| Command | What it does |
+|---|---|
+| `relive record URL [FILE]` | Record a bug. The default file is `bug.relive`. |
+| `relive replay [FILE]` | Replay it in a window. |
+| `relive replay [FILE] --headless` | Replay without a window. Exits 0 if the same error happens, 1 if not. |
+| `relive show [FILE]` | List the steps, replies and errors in a file. |
+| `relive doctor` | Check that Chrome works with relive. |
+
+A recording may include logins and keys used in that session. Check it before posting it publicly.
+
+## Build
+
+You need [Blood](https://blood-lang.org) 0.0.28 and Google Chrome.
+
+```sh
+blood build relive.main -o build/relive
+./build/relive doctor
+```
+
+Try it on the sample shop, which breaks when you apply the coupon `OLD`:
+
+```sh
+python3 examples/cart/server.py
+./build/relive record localhost:3000
+```
+
+## Limits today
+
+- Tested on macOS only
+- Only script errors are compared, so a page that merely looks wrong is not detected
+- The clock, random numbers and the time between steps are not reproduced
+- Live streams (WebSockets and server-sent events), file uploads and extra tabs are not recorded
+
+## Contributing
+
+Run `sh scripts/check.sh` before opening a pull request. The rules are in [CLAUDE.md](CLAUDE.md).
