@@ -1,0 +1,47 @@
+/// The script that runs inside the page and reports what the user does.
+namespace relive.record
+
+/// The function the script calls to reach relive.
+pub const BINDING: str = "__relive_step"
+
+pub const CAPTURE_SCRIPT: str = r#"(() => {
+  if (window.top !== window) return;
+  const opened = performance.now();
+  const unique = (s) => { try { return document.querySelectorAll(s).length === 1; } catch { return false; } };
+  const selectorOf = (el) => {
+    for (const name of ["data-testid", "data-test", "id", "name", "aria-label"]) {
+      const value = el.getAttribute(name);
+      const s = value && "[" + name + "=" + JSON.stringify(value) + "]";
+      if (s && unique(s)) return s;
+    }
+    const parts = [];
+    for (let at = el; at && at !== document.documentElement; at = at.parentElement) {
+      const same = at.parentElement ? [...at.parentElement.children].filter((c) => c.tagName === at.tagName) : [at];
+      parts.unshift(at.tagName.toLowerCase() + ":nth-of-type(" + (same.indexOf(at) + 1) + ")");
+    }
+    return ["html", ...parts].join(" > ");
+  };
+  const report = (kind, el, value = "") => window.__relive_step(JSON.stringify(
+    { kind, selector: selectorOf(el), value, at_ms: Math.round(performance.now() - opened) }));
+  const ticks = (el) => ["checkbox", "radio", "file"].includes(el.type);
+  let enteredAt = -1e9, label = null, labelAt = -1e9;
+  addEventListener("click", (event) => {
+    const now = performance.now(), hit = event.composedPath()[0];
+    if (!(hit instanceof Element)) return;
+    // Enter in a form also clicks its button, and a label also clicks its field.
+    if (event.isTrusted && event.detail === 0 && now - enteredAt < 50) return;
+    if (label && now - labelAt < 50 && label.control === hit) return;
+    label = hit.closest("label"); labelAt = now;
+    report("click", hit.closest("button,a,input,select,textarea,label,[role=button]") || hit);
+  }, true);
+  addEventListener("input", ({ target }) => {
+    if (target.tagName === "SELECT") report("select", target, target.value);
+    else if (target.isContentEditable) report("input", target, target.textContent);
+    else if ("value" in target && !ticks(target)) report("input", target, target.value);
+  }, true);
+  addEventListener("keydown", (event) => {
+    if (event.key !== "Enter" || event.target.tagName !== "INPUT") return;
+    enteredAt = performance.now();
+    report("enter", event.target);
+  }, true);
+})()"#

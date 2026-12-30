@@ -53,10 +53,10 @@ priv fn read_message(mut b: Browser, wait: u64) -> Option<Message>
         let count = b.child.read_stdout_within(mut b.rx, deadline - now) catch {
             std.sys.IoError { kind, .. } => {
                 if kind is .TimedOut { return .None }
-                fail Error { message: "lost the connection to Chrome" }
+                fail Error { message: "lost the connection to Chrome", closed: true }
             }
         }
-        if count == 0 { fail Error { message: "Chrome was closed" } }
+        if count == 0 { fail Error { message: "Chrome was closed", closed: true } }
     }
     .None
 }
@@ -69,7 +69,7 @@ pub fn Browser.send(mut b: Browser, session: str, method: str, params: str) -> u
     bytes.push_str(encode_command(b.last_id, session, method, params))
     bytes.push_byte(0)
     b.child.write_all(bytes.view_of()) catch {
-        std.sys.IoError { .. } => fail Error { message: "lost the connection to Chrome" }
+        std.sys.IoError { .. } => fail Error { message: "lost the connection to Chrome", closed: true }
     }
     b.last_id
 }

@@ -4,6 +4,8 @@ namespace relive.cdp
 /// Anything that went wrong while talking to Chrome, in words for the user.
 pub struct Error {
     pub message: str
+    /// Chrome is gone, so nothing more can be sent or received.
+    pub closed: bool = false
 }
 
 impl std.Show for Error {

@@ -6,7 +6,7 @@ pub fn main() -> u8
     try {
         relive.cli.run(std.os.args())?
     } catch {
-        relive.cdp.Error { message } => {
+        relive.cdp.Error { message, .. } => {
             std.sys.Stdio.eprintln("relive: $message")
             1
         }

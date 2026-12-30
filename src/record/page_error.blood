@@ -1,0 +1,17 @@
+/// Turns Chrome's error events into one readable line.
+namespace relive.record
+
+priv fn first_line(text: str) -> str {
+    let end = text.find("\n") ?? text.len()
+    text[0..end].clone()
+}
+
+/// Reads a `Runtime.exceptionThrown` event.
+pub fn exception_line(params: str) -> str fails { std.json.Bad } {
+    let details = std.json.Cursor.new(std.bytes.of_str(params)).field("exceptionDetails")?
+    if details.get_field("exception")? is .Some(exception) {
+        let description = exception.str_or("description", "")?
+        if !description.is_empty() { return first_line(description) }
+    }
+    first_line(details.str_or("text", "unknown error")?)
+}

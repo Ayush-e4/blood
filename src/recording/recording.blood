@@ -1,0 +1,67 @@
+/// The `.relive` file: everything needed to replay a bug, as one JSON document.
+namespace relive.recording
+
+pub const FORMAT_VERSION: u64 = 1
+
+@derive(std.Json)
+pub struct Header {
+    pub name: str
+    pub value: str
+}
+
+/// One reply the page received.
+@derive(std.Json)
+pub struct Response {
+    pub method: str
+    pub url: str
+    pub post_data: str
+    /// The server could not be reached, so there is no status or body.
+    pub failed: bool
+    pub status: u64
+    pub headers: Vec<Header>
+    pub body_base64: str
+}
+
+/// One thing the user did.
+@derive(std.Json)
+pub struct Step {
+    /// `click`, `input`, `select` or `enter`.
+    pub kind: str
+    pub selector: str
+    pub value: str
+    /// Milliseconds since the page was opened.
+    pub at_ms: u64
+}
+
+@derive(std.Json)
+pub struct Recording {
+    pub version: u64
+    pub start_url: str
+    pub steps: Vec<Step>
+    pub responses: Vec<Response>
+    /// First line of every script error, in order.
+    pub errors: Vec<str>
+}
+
+pub fn Recording.new(start_url: str) -> Recording {
+    Recording {
+        version: FORMAT_VERSION, start_url: start_url.clone(),
+        steps: [], responses: [], errors: [],
+    }
+}
+
+/// Adds a step. Typing replaces the previous step when it is in the same field.
+pub fn Recording.add_step(mut r: Recording, move step: Step) {
+    let count = r.steps.len()
+    if step.kind == "input" && count > 0 {
+        let last = r.steps[count - 1]
+        if last.kind == "input" && last.selector == step.selector {
+            r.steps.truncate(count - 1)
+        }
+    }
+    r.steps.push(move step)
+}
+
+pub fn Recording.save(r: Recording, path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_atomic(path, std.bytes.of_str(std.json.encode(r)))?
+}
