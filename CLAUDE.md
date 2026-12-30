@@ -5,6 +5,7 @@ Records a bug in a local web app and replays it in a fresh Chrome. Written in Bl
 ## Rules
 
 - No file over 300 lines. `scripts/check-lines.sh` enforces it; split files by job.
+  Only `LICENSE` and `package.lock` are exempt.
 - Never commit to `main`. Branch, open a pull request, wait for CI, then merge.
 - One change per pull request, with tests in the same pull request.
 - Run `sh scripts/check.sh` before every push.

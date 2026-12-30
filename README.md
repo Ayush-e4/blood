@@ -48,7 +48,7 @@ python3 examples/cart/server.py
 
 ## Limits today
 
-- Tested on macOS only
+- Tested on macOS (Apple silicon) and Linux (x86-64), not on Windows
 - Only script errors are compared, so a page that merely looks wrong is not detected
 - The clock, random numbers and the time between steps are not reproduced
 - Live streams (WebSockets and server-sent events), file uploads and extra tabs are not recorded
@@ -56,3 +56,11 @@ python3 examples/cart/server.py
 ## Contributing
 
 Run `sh scripts/check.sh` before opening a pull request. The rules are in [CLAUDE.md](CLAUDE.md).
+
+## License
+
+Copyright (C) 2026 Ayush
+
+relive is free software under the [GNU General Public License, version 3](LICENSE). You may use,
+change and share it. If you share a changed version, you must share its source under the same
+license. It comes with no warranty.
