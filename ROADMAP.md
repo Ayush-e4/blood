@@ -1,0 +1,36 @@
+# Roadmap
+
+One step at a time, in order. A step is finished when its check passes, not before.
+
+- [ ] **1. Try it on real apps.** Record and replay a bug in a React app, a Next.js app and a
+  plain HTML app with full page loads.
+  *Done when:* all three work, or we know exactly what stops them. Someone has also used the sample
+  shop with a visible Chrome window.
+- [ ] **2. Make replays reliable.** Fix what step 1 finds, then control dates, random numbers and
+  timing.
+  *Done when:* each test bug repeats 20 times out of 20.
+- [ ] **3. Make it easy to install.** One command, without needing Blood.
+  *Done when:* someone new installs it and replays a file in under 2 minutes.
+- [ ] **4. Launch.** A short video, a clear README and a post.
+  *Done when:* it is posted and people can report problems.
+- [ ] **5. Turn bugs into tests.** `relive test` repeats the steps on the live app to check that the
+  bug is fixed.
+  *Done when:* it fails on the broken sample shop and passes on a fixed one.
+
+## Later
+
+Not now, unless a step above proves one of these blocks normal apps.
+
+- WebSockets and other live streams
+- Extra tabs and file uploads
+- Windows
+- Editing and resending requests
+- Hiding logins and keys automatically
+
+## How we work
+
+1. One step at a time. Write a short plan first, then make small pull requests.
+2. New ideas go under Later, not into the current step.
+3. After three failed tries at the same problem, stop. Say what is wrong, then simplify it, skip it
+   or change approach.
+4. When the check passes, move on.
