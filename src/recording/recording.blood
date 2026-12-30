@@ -1,7 +1,7 @@
 /// The `.relive` file: everything needed to replay a bug, as one JSON document.
 namespace relive.recording
 
-pub const FORMAT_VERSION: u64 = 1
+pub const FORMAT_VERSION: u64 = 2
 
 @derive(std.Json)
 pub struct Header {
@@ -20,6 +20,9 @@ pub struct Response {
     pub status: u64
     pub headers: Vec<Header>
     pub body_base64: str
+    /// When the page received it, and how many steps the user had done by then.
+    pub at_ms: u64
+    pub after_step: u64
 }
 
 /// One thing the user did.
@@ -29,7 +32,6 @@ pub struct Step {
     pub kind: str
     pub selector: str
     pub value: str
-    /// Milliseconds since the page was opened.
     pub at_ms: u64
 }
 
@@ -43,6 +45,7 @@ pub struct Frame {
     pub data: str
     /// How many steps the user had done by then.
     pub after_step: u64
+    pub at_ms: u64
 }
 
 @derive(std.Json)
@@ -51,37 +54,43 @@ pub struct Socket {
     pub frames: Vec<Frame>
 }
 
+/// All times are milliseconds since the recording started.
 @derive(std.Json)
 pub struct Recording {
     pub version: u64
     pub start_url: str
+    /// Typing is one step per change, so searches that run while typing are repeated too.
     pub steps: Vec<Step>
+    /// In the order the page received them.
     pub responses: Vec<Response>
     /// First line of every script error, in order.
     pub errors: Vec<str>
-    /// Every WebSocket the page opened, in order. Older files have none.
-    pub sockets: Vec<Socket> = []
-    /// Decides the random numbers pages get. 0 in older files, which leaves them random.
-    pub seed: u64 = 0
+    pub last_error_ms: u64
+    /// Every WebSocket the page opened, in order.
+    pub sockets: Vec<Socket>
+    /// Decides the random numbers pages get.
+    pub seed: u64
 }
 
 pub fn Recording.new(start_url: str) -> Recording {
     Recording {
         version: FORMAT_VERSION, start_url: start_url.clone(),
-        steps: [], responses: [], errors: [],
+        steps: [], responses: [], errors: [], last_error_ms: 0, sockets: [], seed: 1,
     }
 }
 
-/// Adds a step. Typing replaces the previous step when it is in the same field.
-pub fn Recording.add_step(mut r: Recording, move step: Step) {
-    let count = r.steps.len()
-    if step.kind == "input" && count > 0 {
-        let last = r.steps[count - 1]
-        if last.kind == "input" && last.selector == step.selector {
-            r.steps.truncate(count - 1)
+/// The steps as a person would describe them: typing in one field counts once.
+pub fn Recording.actions(r: Recording) -> Vec<Step> {
+    let actions: Vec<Step> = []
+    for step in r.steps {
+        let count = actions.len()
+        if step.kind == "input" && count > 0 {
+            let same = actions[count - 1].kind == "input" && actions[count - 1].selector == step.selector
+            if same { actions.truncate(count - 1) }
         }
+        actions.push(step.clone())
     }
-    r.steps.push(move step)
+    actions
 }
 
 pub fn Recording.save(r: Recording, path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
@@ -100,6 +109,9 @@ pub fn load(path: str) -> Recording needs { std.sys.Fs } fails { Unreadable } {
     let version = std.json.Cursor.new(std.bytes.of_str(text)).u64_or("version", 0) ?? 0
     if version > FORMAT_VERSION {
         fail Unreadable { message: "'$path' was made by a newer relive; please update" }
+    }
+    if version > 0 && version < FORMAT_VERSION {
+        fail Unreadable { message: "'$path' was made by an older relive; please record it again" }
     }
     std.json.decode<Recording>(text) catch {
         std.json.Bad { .. } => fail Unreadable { message: "'$path' is not a relive recording" }

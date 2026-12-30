@@ -31,7 +31,7 @@ pub fn read_reply(params: str) -> relive.recording.Response fails { std.json.Bad
         failed: event.get_field("responseErrorReason")? is .Some(_),
         status: event.u64_or("responseStatusCode", 0)?,
         headers,
-        body_base64: "",
+        body_base64: "", at_ms: 0, after_step: 0,
     }
 }
 

@@ -1,10 +1,6 @@
 /// `relive replay`: repeats a recording and says whether the bug happened again.
 namespace relive.cli
 
-priv const MILLI: u64 = 1_000_000
-/// Long enough for a person to follow what happens in the window.
-priv const WATCHABLE: u64 = 500 * MILLI
-
 priv fn report(recording: relive.recording.Recording, player: relive.replay.Player) -> u8
     needs { std.sys.Stdio } fails { std.sys.IoError } {
     for request in player.missing() {
@@ -20,7 +16,7 @@ priv fn report(recording: relive.recording.Recording, player: relive.replay.Play
             1
         }
         .NothingToCompare => {
-            std.sys.Stdio.write_out("Replayed ${recording.steps.len()} steps. The recording has no script errors to compare.\n")?
+            std.sys.Stdio.write_out("Replayed ${recording.actions().len()} steps. The recording has no script errors to compare.\n")?
             0
         }
     }
@@ -39,12 +35,8 @@ pub fn replay(args: Vec<str>) -> u8
     defer browser.close()
     let session = browser.attach()?
     let player = relive.replay.Player.start(mut browser, session, recording)?
-    player.settle(mut browser, 300 * MILLI)?
-    for step in recording.steps {
-        if !headless { player.settle(mut browser, WATCHABLE)? }
-        player.play(mut browser, step)?
-    }
-    player.settle(mut browser, 700 * MILLI)?
+    for step in recording.steps { player.play(mut browser, step)? }
+    player.finish(mut browser, recording)?
     let code = report(recording, player)?
     if !headless {
         std.sys.Stdio.write_out("Close the tab when you are done looking.\n")?
