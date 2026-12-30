@@ -7,9 +7,10 @@ pub const USAGE: str = """
 relive: record a bug in your local web app, then replay it anywhere
 
 usage:
-  relive doctor       check that Chrome works with relive
-  relive --version    print the version
-  relive --help       print this help
+  relive record URL [FILE]    record a bug (default file: bug.relive)
+  relive doctor               check that Chrome works with relive
+  relive --version            print the version
+  relive --help               print this help
 
 """
 
@@ -19,6 +20,7 @@ pub fn run(args: Vec<str>) -> u8
     fails { relive.cdp.Error, std.sys.IoError } {
     let command = args.get_cloned(0) ?? "--help"
     match command {
+        "record" => record(args)?,
         "doctor" => {
             doctor()?
             0

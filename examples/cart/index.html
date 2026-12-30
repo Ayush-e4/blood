@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Cart</title>
+<style>body{font:16px system-ui;max-width:30rem;margin:3rem auto}button,input{font:inherit;padding:.3rem .7rem}</style>
+<h1>Cart</h1>
+<ul id="products"></ul>
+<form id="coupon"><input id="code" placeholder="Coupon"><button id="apply">Apply</button></form>
+<p id="total">Total: 0.00</p>
+<script>
+let total = 0;
+const show = () => document.querySelector("#total").textContent = "Total: " + total.toFixed(2);
+fetch("/api/products").then((r) => r.json()).then((products) => {
+  for (const product of products) {
+    const row = document.createElement("li");
+    const add = document.createElement("button");
+    add.textContent = "Add " + product.name;
+    add.dataset.testid = "add-" + product.id;
+    add.onclick = () => { total += product.price; show(); };
+    row.append(add);
+    document.querySelector("#products").append(row);
+  }
+});
+document.querySelector("#coupon").onsubmit = async (event) => {
+  event.preventDefault();
+  const code = document.querySelector("#code").value;
+  const reply = await fetch("/api/coupon", { method: "POST", body: JSON.stringify({ code }) });
+  const { discount } = await reply.json();
+  document.querySelector("#total").textContent = "Total: " + (total - discount.toFixed(2)).toFixed(2);
+};
+</script>

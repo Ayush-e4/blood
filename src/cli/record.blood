@@ -1,0 +1,35 @@
+/// `relive record`: opens the app in a new Chrome window and saves what happens.
+namespace relive.cli
+
+priv const DEFAULT_FILE: str = "bug.relive"
+
+/// Adds `http://` when the user typed just `localhost:3000`.
+pub fn full_url(typed: str) -> str {
+    if typed.contains("://") { typed.clone() } else { "http://$typed" }
+}
+
+pub fn record(args: Vec<str>) -> u8
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { relive.cdp.Error, std.sys.IoError } {
+    let .Some(typed) = args.get_cloned(1) else {
+        std.sys.Stdio.eprintln("relive: which page? For example: relive record localhost:3000")
+        return 2
+    }
+    let path = args.get_cloned(2) ?? DEFAULT_FILE
+    let chrome = relive.cdp.find_chrome()?
+    let profile = relive.cdp.make_profile()?
+    defer relive.cdp.remove_profile(profile)
+    let browser = relive.cdp.Browser.launch(chrome, profile, false)?
+    defer browser.close()
+    let session = browser.attach()?
+    let recorder = relive.record.Recorder.start(mut browser, session, full_url(typed))?
+    std.sys.Stdio.write_out("Recording. Use the page until the bug happens, then close its tab.\n")?
+    recorder.watch(mut browser) catch {
+        std.json.Bad { .. } => fail relive.cdp.Error { message: "Chrome sent an unexpected message" },
+        _ => ?,
+    }
+    let recording = recorder.recording
+    recording.save(path)?
+    std.sys.Stdio.write_out("Saved $path: ${recording.steps.len()} steps, ${recording.responses.len()} replies, ${recording.errors.len()} errors\n")?
+    0
+}

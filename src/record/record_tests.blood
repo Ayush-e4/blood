@@ -1,0 +1,77 @@
+namespace relive.record
+
+/// Lets the page work until it has been quiet for `quiet_ms`.
+priv fn settle(mut r: Recorder, mut b: relive.cdp.Browser, quiet_ms: u64)
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    while b.next_event(quiet_ms * 1_000_000)? is .Some(event) {
+        r.handle(mut b, event)?
+    }
+}
+
+priv fn evaluate(mut r: Recorder, mut b: relive.cdp.Browser, session: str, script: str)
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    b.send(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(script)}}")?
+    settle(mut r, mut b, 400)?
+}
+
+test "an error is shortened to its first line" {
+    let params = "{\"exceptionDetails\":{\"text\":\"Uncaught\",\"exception\":{\"description\":\"TypeError: x\\n    at y\"}}}"
+    assert exception_line(params)? == "TypeError: x"
+}
+
+test "reads a paused reply" {
+    let params = "{\"requestId\":\"1\",\"request\":{\"method\":\"POST\",\"url\":\"http://a/b\",\"postData\":\"hi\"},\"responseStatusCode\":201,\"responseHeaders\":[{\"name\":\"X\",\"value\":\"y\"}]}"
+    let reply = read_reply(params)?
+    assert reply.method == "POST"
+    assert reply.post_data == "hi"
+    assert reply.status == 201
+    assert reply.headers[0].value == "y"
+    assert !reply.failed
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "records the sample shop's coupon bug" {
+    provide { std.sys.Host } {
+        let shop = relive.sample.Shop.open()?
+        defer shop.close()
+        let profile = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move profile)
+        let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile.path(), true)?
+        defer browser.close()
+        let session = browser.attach()?
+        let recorder = Recorder.start(mut browser, session, shop.url())?
+        settle(mut recorder, mut browser, 700)?
+        evaluate(mut recorder, mut browser, session, "document.querySelector('[data-testid=add-1]').click()")?
+        evaluate(mut recorder, mut browser, session, "code.value = 'OLD'; code.dispatchEvent(new Event('input', { bubbles: true }))")?
+        evaluate(mut recorder, mut browser, session, "document.querySelector('#apply').click()")?
+        browser.send(session, "Page.close", "{}")?
+        recorder.watch(mut browser)?
+        let made = recorder.recording
+        assert made.steps.len() == 3
+        assert made.steps[0].selector == "[data-testid=\"add-1\"]"
+        assert made.steps[1].value == "OLD"
+        assert made.steps[2].kind == "click"
+        assert made.errors.len() == 1
+        assert made.errors[0].starts_with("TypeError")
+        let coupon = made.responses[made.responses.len() - 1]
+        assert coupon.url.ends_with("/api/coupon")
+        assert coupon.body_base64 == std.enc.base64_str(std.bytes.of_str("{\"discount\": null}"), .Standard)
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "says so when the app is not running" {
+    provide { std.sys.Host } {
+        let profile = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move profile)
+        let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile.path(), true)?
+        defer browser.close()
+        let session = browser.attach()?
+        let recorder = Recorder.start(mut browser, session, "http://127.0.0.1:9/")?
+        let message = try { recorder.watch(mut browser)?; "" } catch {
+            relive.cdp.Error { message, .. } => message,
+            std.json.Bad { .. } => "bad json",
+        }
+        assert message.contains("is your app running?")
+    }
+}

@@ -1,0 +1,63 @@
+/// Copies the replies the page receives into the recording.
+namespace relive.record
+
+/// Live streams never end, so their body cannot be read.
+priv fn is_stream(headers: Vec<relive.recording.Header>) -> bool {
+    for header in headers {
+        if std.text.eq_ignore_ascii_case(header.name, "content-type") {
+            return header.value.starts_with("text/event-stream")
+        }
+    }
+    false
+}
+
+/// Reads a `Fetch.requestPaused` event. The body is filled in by `keep_reply`.
+pub fn read_reply(params: str) -> relive.recording.Response fails { std.json.Bad } {
+    let event = std.json.Cursor.new(std.bytes.of_str(params))
+    let request = event.field("request")?
+    let headers: Vec<relive.recording.Header> = []
+    if event.get_field("responseHeaders")? is .Some(found) {
+        let list = found
+        while list.next_elem()? is .Some(item) {
+            headers.push(relive.recording.Header {
+                name: item.str_or("name", "")?, value: item.str_or("value", "")?,
+            })
+        }
+    }
+    relive.recording.Response {
+        method: request.str_or("method", "GET")?,
+        url: request.str_or("url", "")?,
+        post_data: request.str_or("postData", "")?,
+        failed: event.get_field("responseErrorReason")? is .Some(_),
+        status: event.u64_or("responseStatusCode", 0)?,
+        headers,
+        body_base64: "",
+    }
+}
+
+/// Reads the body Chrome holds as base64. Redirects have none.
+priv fn read_body(mut b: relive.cdp.Browser, session: str, id: str) -> str
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    let reply = b.call(session, "Fetch.getResponseBody", "{\"requestId\":$id}") catch {
+        relive.cdp.Error { message, closed } => {
+            if closed { fail relive.cdp.Error { message, closed } }
+            return ""
+        }
+    }
+    let result = std.json.Cursor.new(std.bytes.of_str(reply))
+    let body = result.str_or("body", "")?
+    if result.bool_or("base64Encoded", false)? { return body }
+    std.enc.base64_str(std.bytes.of_str(body), .Standard)
+}
+
+/// Saves the reply Chrome paused on, then lets the page have it.
+pub fn keep_reply(mut b: relive.cdp.Browser, session: str, params: str) -> relive.recording.Response
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    let response = read_reply(params)?
+    let id = std.json.encode(std.json.Cursor.new(std.bytes.of_str(params)).field("requestId")?.as_str()?)
+    if !response.failed && !is_stream(response.headers) {
+        response.body_base64 = read_body(mut b, session, id)?
+    }
+    b.send(session, "Fetch.continueRequest", "{\"requestId\":$id}")?
+    response
+}

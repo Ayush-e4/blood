@@ -1,0 +1,29 @@
+namespace relive.recording
+
+priv fn typed(selector: str, value: str) -> Step {
+    Step { kind: "input", selector: selector.clone(), value: value.clone(), at_ms: 1 }
+}
+
+test "typing in one field is one step" {
+    let r = Recording.new("http://localhost/")
+    r.add_step(typed("#a", "h"))
+    r.add_step(typed("#a", "hi"))
+    r.add_step(typed("#b", "x"))
+    assert r.steps.len() == 2
+    assert r.steps[0].value == "hi"
+    assert r.steps[1].selector == "#b"
+}
+
+test "a saved recording reads back the same" {
+    provide { std.sys.MemFs } {
+        let r = Recording.new("http://localhost/?a=\"q\"")
+        r.add_step(typed("#a", "héllo\n"))
+        r.errors.push("TypeError: x")
+        r.save("/bug.relive")?
+        let text = std.sys.Fs.read_text("/bug.relive")?
+        let back = std.json.decode<Recording>(text)?
+        assert back.start_url == r.start_url
+        assert back.steps[0].value == "héllo\n"
+        assert std.json.encode(back) == text
+    }
+}

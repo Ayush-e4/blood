@@ -1,0 +1,28 @@
+/// Runs the sample shop in `examples/cart` for tests.
+namespace relive.sample
+
+pub linear struct Shop {
+    priv child: std.sys.IoChild
+    priv address: str
+}
+
+/// Starts the shop on a free port.
+pub fn Shop.open() -> Shop needs { std.sys.Process } fails { std.Malformed, std.sys.IoError } {
+    let command = std.sys.command("python3")
+    std.sys.arg(mut command, "examples/cart/server.py")
+    std.sys.arg(mut command, "0")
+    let child = std.sys.spawn_io(command, std.sys.SpawnOptions.piped())?
+    errdefer child.abort()
+    let line = std.bytes.Bytes.new()
+    while std.bytes.find_byte_opt(line.view_of(), '\n') is .None {
+        if child.read_stdout_within(mut line, 10_000_000_000)? == 0 { break }
+    }
+    Shop { child, address: line.to_str()?.trim() }
+}
+
+pub fn Shop.url(s: Shop) -> str { s.address.clone() }
+
+pub fn Shop.close(move s: Shop) needs { std.sys.Process } {
+    let Shop { child, .. } = move s
+    child.abort()
+}
