@@ -6,11 +6,20 @@ pub struct Answers {
     priv used: Vec<bool>
     /// Requests that had no saved reply, as `METHOD URL`.
     pub missing: Vec<str>
+    /// Requests waiting for their moment.
+    priv waiting: Vec<Waiting>
+    /// Replies before this one are no longer expected to be asked for.
+    priv expected_from: u64
+}
+
+priv struct Waiting {
+    request: str
+    reply: u64
 }
 
 pub fn Answers.new(move responses: Vec<relive.recording.Response>) -> Answers {
     let used = Vec.filled(responses.len(), false)
-    Answers { responses, used, missing: [] }
+    Answers { responses, used, missing: [], waiting: [], expected_from: 0 }
 }
 
 /// The index of the reply for a request. Repeated requests get their replies in the
@@ -48,25 +57,67 @@ priv struct Fulfill {
     body: str
 }
 
-/// Answers one `Fetch.requestPaused` event.
-pub fn answer(mut b: relive.cdp.Browser, session: str, mut answers: Answers, params: str)
+/// Takes one `Fetch.requestPaused` event. A request without a saved reply is refused at once.
+pub fn Answers.ask(mut a: Answers, mut b: relive.cdp.Browser, session: str, params: str)
     fails { relive.cdp.Error, std.json.Bad } {
     let event = std.json.Cursor.new(std.bytes.of_str(params))
     let id = event.field("requestId")?.as_str()?
     let request = event.field("request")?
-    let picked = answers.pick(
+    let picked = a.pick(
         request.str_or("method", "GET")?, request.str_or("url", "")?, request.str_or("postData", "")?)
-    if picked is .Some(i) {
-        let saved = answers.responses[i]
-        if !saved.failed {
+    match picked {
+        .Some(reply) => a.waiting.push(Waiting { request: id, reply })
+        .None => refuse(mut b, session, id)?
+    }
+}
+
+/// The next request to answer. Replies keep their recorded order, their recorded time and their
+/// side of each step. `hurry` ignores the time and the step.
+pub fn Answers.take_due(mut a: Answers, step: u64, now_ms: u64, hurry: bool) -> Option<Waiting> {
+    if a.waiting.is_empty() { return .None }
+    let first = 0
+    for i in 1..a.waiting.len() {
+        if a.waiting[i].reply < a.waiting[first].reply { first = i }
+    }
+    let reply = a.responses[a.waiting[first].reply]
+    if !hurry && (reply.after_step > step || reply.at_ms > now_ms) { return .None }
+    (try a.waiting.remove(first)).ok()
+}
+
+/// Whether the page has yet to ask for something it had before the next step when recorded.
+pub fn Answers.behind(a: Answers, step: u64) -> bool {
+    for i in a.expected_from..a.responses.len() {
+        if a.responses[i].after_step > step { return false }
+        if !a.used[i] { return true }
+    }
+    false
+}
+
+/// Stops waiting for what the page has not asked for.
+pub fn Answers.give_up(mut a: Answers, step: u64) {
+    while a.expected_from < a.responses.len() && a.responses[a.expected_from].after_step <= step {
+        a.expected_from += 1
+    }
+}
+
+/// Sends the replies that are due.
+pub fn Answers.send_due(mut a: Answers, mut b: relive.cdp.Browser, session: str, step: u64, now_ms: u64, hurry: bool)
+    fails { relive.cdp.Error } {
+    while a.take_due(step, now_ms, hurry) is .Some(due) {
+        let saved = a.responses[due.reply]
+        if saved.failed {
+            refuse(mut b, session, due.request)?
+        } else {
             let fulfill = Fulfill {
-                requestId: id, responseCode: saved.status, body: saved.body_base64.clone(),
+                requestId: due.request.clone(), responseCode: saved.status, body: saved.body_base64.clone(),
                 responseHeaders: [h.clone() for h in saved.headers if !is_packing(h.name)],
             }
             b.send(session, "Fetch.fulfillRequest", std.json.encode(fulfill))?
-            return
         }
     }
-    let refuse = "{\"requestId\":${std.json.encode(id)},\"errorReason\":\"ConnectionRefused\"}"
-    let _ = b.send(session, "Fetch.failRequest", refuse)?
+}
+
+priv fn refuse(mut b: relive.cdp.Browser, session: str, id: str) fails { relive.cdp.Error } {
+    let params = "{\"requestId\":${std.json.encode(id)},\"errorReason\":\"ConnectionRefused\"}"
+    let _ = b.send(session, "Fetch.failRequest", params)?
 }

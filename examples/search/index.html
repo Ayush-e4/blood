@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Search</title>
+<style>body{font:16px system-ui;max-width:30rem;margin:3rem auto}button,input{font:inherit;padding:.3rem .7rem}</style>
+<h1>Search</h1>
+<input id="box" placeholder="Search"> <button id="profile">Profile</button>
+<button id="edit">Edit</button> <button id="job">Run job</button>
+<p id="out"></p>
+<script>
+const get = async (path) => (await fetch(path)).json();
+// Bug 1: a slow answer to an old search arrives last and replaces the newer one.
+box.oninput = async () => {
+  const { text } = await get("/api/search?q=" + encodeURIComponent(box.value));
+  out.textContent = text;
+  if (text !== box.value) throw new Error("Showing results for the wrong search");
+};
+// Bug 2: the profile button works before the user has loaded.
+let user;
+get("/api/user").then((loaded) => { user = loaded; });
+profile.onclick = () => { out.textContent = user.name; };
+// Bug 3: the edit lock runs out, and saving on time was never handled.
+edit.onclick = () => setTimeout(() => { throw new Error("The edit lock ran out"); }, 1500);
+// Bug 4: the third check of a job has no steps.
+job.onclick = () => {
+  const check = async () => { out.textContent = (await get("/api/job")).steps.length; setTimeout(check, 400); };
+  check();
+};
+</script>

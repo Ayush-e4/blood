@@ -1,6 +1,7 @@
 /// Watches a page and builds a recording from what happens in it.
 namespace relive.record
 
+priv const MILLI: u64 = 1_000_000
 priv const SECOND: u64 = 1_000_000_000
 /// Keeps the seed small enough for any JSON reader.
 priv const MAX_SEED: u64 = 9_000_000_000_000_000
@@ -8,6 +9,7 @@ priv const MAX_SEED: u64 = 9_000_000_000_000_000
 pub struct Recorder {
     pub recording: relive.recording.Recording
     priv session: str
+    priv started: u64
     /// Chrome's ids for `recording.sockets`, in the same order.
     priv socket_ids: Vec<str>
 }
@@ -29,8 +31,13 @@ pub fn Recorder.start(mut b: relive.cdp.Browser, session: str, url: str) -> Reco
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$script}")?
     let patterns = "{\"patterns\":[{\"urlPattern\":\"*\",\"requestStage\":\"Response\"}]}"
     b.call(session, "Fetch.enable", patterns)?
+    let started = std.sys.Clock.now()
     b.send(session, "Page.navigate", "{\"url\":${std.json.encode(url)}}")?
-    Recorder { recording, session: session.clone(), socket_ids: [] }
+    Recorder { recording, session: session.clone(), started, socket_ids: [] }
+}
+
+priv fn Recorder.now_ms(r: Recorder) -> u64 needs { std.sys.Clock } {
+    (std.sys.Clock.now() - r.started) / MILLI
 }
 
 priv fn read_step(params: str) -> relive.recording.Step fails { std.json.Bad } {
@@ -49,13 +56,22 @@ pub fn Recorder.handle(mut r: Recorder, mut b: relive.cdp.Browser, event: relive
                     message: "could not open ${r.recording.start_url}; is your app running?"
                 }
             }
+            response.at_ms = r.now_ms()
+            response.after_step = r.recording.steps.len()
             r.recording.responses.push(move response)
         }
-        "Runtime.bindingCalled" => r.recording.add_step(read_step(event.body)?),
-        "Network.webSocketCreated" | "Network.webSocketFrameReceived" | "Network.webSocketFrameSent" => {
-            note_socket(mut r.recording, mut r.socket_ids, event.method, event.body)?
+        "Runtime.bindingCalled" => {
+            let step = read_step(event.body)?
+            step.at_ms = r.now_ms()
+            r.recording.steps.push(move step)
         }
-        "Runtime.exceptionThrown" => r.recording.errors.push(exception_line(event.body)?),
+        "Network.webSocketCreated" | "Network.webSocketFrameReceived" | "Network.webSocketFrameSent" => {
+            note_socket(mut r.recording, mut r.socket_ids, event.method, event.body, r.now_ms())?
+        }
+        "Runtime.exceptionThrown" => {
+            r.recording.errors.push(exception_line(event.body)?)
+            r.recording.last_error_ms = r.now_ms()
+        }
         "Target.detachedFromTarget" | "Inspector.detached" => { return false }
         _ => {}
     }

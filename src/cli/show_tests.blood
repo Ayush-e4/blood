@@ -2,11 +2,11 @@ namespace relive.cli
 
 test "lists steps, replies and errors" {
     let r = relive.recording.Recording.new("http://localhost:3000/")
-    r.add_step(relive.recording.Step { kind: "click", selector: "#buy", value: "", at_ms: 1 })
-    r.add_step(relive.recording.Step { kind: "input", selector: "#code", value: "OLD", at_ms: 2 })
+    r.steps.push(relive.recording.Step { kind: "click", selector: "#buy", value: "", at_ms: 1 })
+    r.steps.push(relive.recording.Step { kind: "input", selector: "#code", value: "OLD", at_ms: 2 })
     r.responses.push(relive.recording.Response {
         method: "GET", url: "http://localhost:3000/", post_data: "", failed: false,
-        status: 200, headers: [], body_base64: "",
+        status: 200, headers: [], body_base64: "", at_ms: 1, after_step: 0,
     })
     let text = summary(r)
     assert text.contains("1. click #buy\n")

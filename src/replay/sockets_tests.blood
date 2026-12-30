@@ -1,7 +1,7 @@
 namespace relive.replay
 
 priv fn frame(sent: bool, data: str, after_step: u64) -> relive.recording.Frame {
-    relive.recording.Frame { sent, binary: false, data: data.clone(), after_step }
+    relive.recording.Frame { sent, binary: false, data: data.clone(), after_step, at_ms: 0 }
 }
 
 priv fn texts(due: Vec<Delivery>) -> str {
@@ -15,12 +15,12 @@ test "a message waits for its step and for what the page sends first" {
         frame(false, "hi", 0), frame(true, "ask", 1), frame(false, "answer", 1),
     ] }])
     assert s.open("1", "ws://a/")
-    assert texts(s.take_due(true)) == "hi "
+    assert texts(s.take_due(0, true)) == "hi "
     s.step = 1
-    assert texts(s.take_due(true)) == ""
+    assert texts(s.take_due(0, true)) == ""
     s.sent("1")
-    assert texts(s.take_due(true)) == "answer "
-    assert texts(s.take_due(true)) == ""
+    assert texts(s.take_due(0, true)) == "answer "
+    assert texts(s.take_due(0, true)) == ""
 }
 
 test "a quiet page still gets its messages" {
@@ -28,8 +28,8 @@ test "a quiet page still gets its messages" {
         frame(true, "ask", 0), frame(false, "answer", 0),
     ] }])
     assert s.open("1", "ws://a/")
-    assert texts(s.take_due(true)) == ""
-    assert texts(s.take_due(false)) == "answer "
+    assert texts(s.take_due(0, true)) == ""
+    assert texts(s.take_due(0, false)) == "answer "
 }
 
 test "sockets are matched by address, and a reconnect gets the last one again" {
@@ -39,9 +39,18 @@ test "sockets are matched by address, and a reconnect gets the last one again" {
     ])
     assert !s.open("0", "ws://other/")
     assert s.open("1", "ws://a/")
-    assert texts(s.take_due(true)) == "one "
+    assert texts(s.take_due(0, true)) == "one "
     assert s.open("2", "ws://a/")
-    assert texts(s.take_due(true)) == "two "
+    assert texts(s.take_due(0, true)) == "two "
     assert s.open("3", "ws://a/")
-    assert texts(s.take_due(true)) == "two "
+    assert texts(s.take_due(0, true)) == "two "
+}
+
+test "a message waits for its time" {
+    let late = frame(false, "late", 0)
+    late.at_ms = 500
+    let s = Sockets.new([relive.recording.Socket { url: "ws://a/", frames: [move late] }])
+    assert s.open("1", "ws://a/")
+    assert texts(s.take_due(499, false)) == ""
+    assert texts(s.take_due(500, false)) == "late "
 }

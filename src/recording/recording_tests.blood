@@ -4,20 +4,22 @@ priv fn typed(selector: str, value: str) -> Step {
     Step { kind: "input", selector: selector.clone(), value: value.clone(), at_ms: 1 }
 }
 
-test "typing in one field is one step" {
+test "typing in one field is one action, but every change is kept" {
     let r = Recording.new("http://localhost/")
-    r.add_step(typed("#a", "h"))
-    r.add_step(typed("#a", "hi"))
-    r.add_step(typed("#b", "x"))
-    assert r.steps.len() == 2
-    assert r.steps[0].value == "hi"
-    assert r.steps[1].selector == "#b"
+    r.steps.push(typed("#a", "h"))
+    r.steps.push(typed("#a", "hi"))
+    r.steps.push(typed("#b", "x"))
+    assert r.steps.len() == 3
+    let actions = r.actions()
+    assert actions.len() == 2
+    assert actions[0].value == "hi"
+    assert actions[1].selector == "#b"
 }
 
 test "a saved recording reads back the same" {
     provide { std.sys.MemFs } {
         let r = Recording.new("http://localhost/?a=\"q\"")
-        r.add_step(typed("#a", "héllo\n"))
+        r.steps.push(typed("#a", "héllo\n"))
         r.errors.push("TypeError: x")
         r.save("/bug.relive")?
         let text = std.sys.Fs.read_text("/bug.relive")?
@@ -35,9 +37,11 @@ priv fn load_error(path: str) -> str needs { std.sys.Fs } {
 test "explains files it cannot use" {
     provide { std.sys.MemFs } {
         std.sys.Fs.write("/new.relive", std.bytes.of_str("{\"version\":99}"))?
+        std.sys.Fs.write("/old.relive", std.bytes.of_str("{\"version\":1}"))?
         std.sys.Fs.write("/bad.relive", std.bytes.of_str("hello"))?
         assert load_error("/none.relive").contains("could not read")
         assert load_error("/new.relive").contains("newer relive")
+        assert load_error("/old.relive").contains("record it again")
         assert load_error("/bad.relive").contains("not a relive recording")
     }
 }

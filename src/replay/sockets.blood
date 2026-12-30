@@ -55,15 +55,15 @@ pub struct Delivery {
     pub binary: bool
 }
 
-/// Takes the messages that are due. A message waits for the step it followed. It also waits for
+/// Takes the messages that are due. A message waits for its time and for the step it followed. It also waits for
 /// what the page sent before it, so answers never come before questions, unless `patient` is
 /// false: the page is quiet, so it may not be going to send anything.
-pub fn Sockets.take_due(mut s: Sockets, patient: bool) -> Vec<Delivery> {
+pub fn Sockets.take_due(mut s: Sockets, now_ms: u64, patient: bool) -> Vec<Delivery> {
     let due: Vec<Delivery> = []
     for i in 0..s.live.len() {
         while s.live[i].next < s.saved[s.live[i].saved].frames.len() {
             let frame = s.saved[s.live[i].saved].frames[s.live[i].next].clone()
-            if frame.after_step > s.step { break }
+            if frame.after_step > s.step || frame.at_ms > now_ms { break }
             if frame.sent {
                 s.live[i].expected += 1
             } else {
@@ -91,9 +91,9 @@ pub fn hear_socket(mut b: relive.cdp.Browser, session: str, mut s: Sockets, para
 }
 
 /// Hands over the messages that are due. Returns whether there were any.
-pub fn deliver(mut b: relive.cdp.Browser, session: str, mut s: Sockets, patient: bool) -> bool
+pub fn deliver(mut b: relive.cdp.Browser, session: str, mut s: Sockets, now_ms: u64, patient: bool) -> bool
     fails { relive.cdp.Error } {
-    let due = s.take_due(patient)
+    let due = s.take_due(now_ms, patient)
     for d in due {
         call_page(mut b, session, "deliver(${std.json.encode(d.id)},${std.json.encode(d.data)},${d.binary})")?
     }

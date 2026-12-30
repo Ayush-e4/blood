@@ -14,7 +14,8 @@ priv fn describe(step: relive.recording.Step) -> str {
 /// The whole report for one recording.
 pub fn summary(r: relive.recording.Recording) -> str {
     let out = "Page: ${r.start_url}\n\nSteps:\n"
-    for i in 0..r.steps.len() { out.push("  ${i + 1}. ${describe(r.steps[i])}\n") }
+    let actions = r.actions()
+    for i in 0..actions.len() { out.push("  ${i + 1}. ${describe(actions[i])}\n") }
     out.push("\nReplies:\n")
     for reply in r.responses {
         let status = if reply.failed { "failed" } else { "${reply.status}" }

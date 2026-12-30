@@ -3,7 +3,7 @@ namespace relive.replay
 priv fn saved(url: str, post_data: str, body: str) -> relive.recording.Response {
     relive.recording.Response {
         method: "GET", url: url.clone(), post_data: post_data.clone(), failed: false,
-        status: 200, headers: [], body_base64: body.clone(),
+        status: 200, headers: [], body_base64: body.clone(), at_ms: 0, after_step: 0,
     }
 }
 
@@ -27,4 +27,50 @@ test "judges whether the bug came back" {
     assert judge([], ["x"]) is .NothingToCompare
     assert judge(["a"], []) is .NotSeen(_)
     assert judge(["a"], ["b", "a"]) is .SameBug(_)
+}
+
+/// Three replies: one before any step, then two that arrived in the opposite order of asking.
+priv fn race() -> Answers {
+    let page = saved("/", "", "page")
+    let fast = saved("/ab", "", "fast")
+    fast.after_step = 2
+    fast.at_ms = 100
+    let slow = saved("/a", "", "slow")
+    slow.after_step = 2
+    slow.at_ms = 600
+    Answers.new([move page, move fast, move slow])
+}
+
+priv fn wait_for(mut a: Answers, url: str) {
+    if a.pick("GET", url, "") is .Some(reply) {
+        a.waiting.push(Waiting { request: url.clone(), reply })
+    }
+}
+
+priv fn due(mut a: Answers, step: u64, now_ms: u64, hurry: bool) -> str {
+    match a.take_due(step, now_ms, hurry) {
+        .Some(found) => found.request
+        .None => ""
+    }
+}
+
+test "replies wait for their step and time, and keep their order" {
+    let a = race()
+    wait_for(mut a, "/a")
+    wait_for(mut a, "/ab")
+    assert due(mut a, 1, 900, false) == ""
+    assert due(mut a, 2, 50, false) == ""
+    assert due(mut a, 2, 900, false) == "/ab"
+    assert due(mut a, 2, 300, false) == ""
+    assert due(mut a, 0, 0, true) == "/a"
+}
+
+test "a slow page is behind until it asks, or until relive gives up" {
+    let a = race()
+    assert a.behind(0)
+    wait_for(mut a, "/")
+    assert !a.behind(1)
+    assert a.behind(2)
+    a.give_up(2)
+    assert !a.behind(2)
 }

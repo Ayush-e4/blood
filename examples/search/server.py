@@ -1,0 +1,46 @@
+"""A tiny search page with timing bugs. Run: python3 server.py [port]"""
+import http.server
+import json
+import pathlib
+import sys
+import time
+import urllib.parse
+
+PAGE = pathlib.Path(__file__).with_name("index.html").read_bytes()
+
+
+class Search(http.server.BaseHTTPRequestHandler):
+    polls = 0
+
+    def do_GET(self):
+        url = urllib.parse.urlparse(self.path)
+        if url.path == "/":
+            return self.reply("text/html", PAGE)
+        answer = None
+        if url.path == "/api/search":
+            text = urllib.parse.parse_qs(url.query)["q"][0]
+            # Short searches match more, so they take longer.
+            time.sleep(0.6 if len(text) == 1 else 0.05)
+            answer = {"text": text}
+        elif url.path == "/api/user":
+            time.sleep(0.8)
+            answer = {"name": "Ada"}
+        elif url.path == "/api/job":
+            Search.polls += 1
+            answer = {"steps": ["done"] * Search.polls if Search.polls < 3 else None}
+        self.reply("application/json", json.dumps(answer).encode())
+
+    def reply(self, kind, body):
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+server = http.server.ThreadingHTTPServer(("127.0.0.1", int(sys.argv[1]) if len(sys.argv) > 1 else 3002), Search)
+print(f"http://127.0.0.1:{server.server_address[1]}/", flush=True)
+server.serve_forever()

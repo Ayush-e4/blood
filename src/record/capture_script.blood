@@ -6,7 +6,6 @@ pub const BINDING: str = "__relive_step"
 
 pub const CAPTURE_SCRIPT: str = r#"(() => {
   if (window.top !== window) return;
-  const opened = performance.now();
   const unique = (s) => { try { return document.querySelectorAll(s).length === 1; } catch { return false; } };
   const selectorOf = (el) => {
     for (const name of ["data-testid", "data-test", "id", "name", "aria-label"]) {
@@ -22,7 +21,7 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     return ["html", ...parts].join(" > ");
   };
   const report = (kind, el, value = "") => window.__relive_step(JSON.stringify(
-    { kind, selector: selectorOf(el), value, at_ms: Math.round(performance.now() - opened) }));
+    { kind, selector: selectorOf(el), value, at_ms: 0 }));
   const ticks = (el) => ["checkbox", "radio", "file"].includes(el.type);
   let enteredAt = -1e9, label = null, labelAt = -1e9;
   addEventListener("click", (event) => {
