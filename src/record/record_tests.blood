@@ -32,7 +32,7 @@ test "reads a paused reply" {
 @tag("chrome") @timeout(ms: 60000)
 test "records the sample shop's coupon bug" {
     provide { std.sys.Host } {
-        let shop = relive.sample.Shop.open()?
+        let shop = relive.sample.Sample.open("cart")?
         defer shop.close()
         let profile = std.r#test.TempDir.with_prefix("relive")?
         defer std.r#test.TempDir.close_quiet(move profile)

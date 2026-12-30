@@ -1,0 +1,67 @@
+/// The stand-in for `WebSocket` that pages get during a replay.
+namespace relive.replay
+
+/// The function the stand-in calls to reach relive.
+pub const SOCKET_BINDING: str = "__relive_socket"
+
+pub const SOCKET_SCRIPT: str = r#"(() => {
+  if (window.top !== window) return;
+  const all = new Map();
+  const tell = (what, socket, id) => window.__relive_socket(JSON.stringify({ what, id, url: socket.url }));
+  class WebSocket extends EventTarget {
+    static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3;
+    CONNECTING = 0; OPEN = 1; CLOSING = 2; CLOSED = 3;
+    onopen = null; onmessage = null; onerror = null; onclose = null;
+    readyState = 0; bufferedAmount = 0; extensions = ""; binaryType = "blob";
+    #id = performance.timeOrigin + "-" + all.size;
+    constructor(url, protocols = []) {
+      super();
+      this.url = new URL(url, location.href).href.replace(/^http/, "ws");
+      this.protocol = [].concat(protocols)[0] ?? "";
+      // As listeners, so that Chrome reports what they throw as the page's own errors.
+      for (const type of ["open", "message", "error", "close"]) {
+        this.addEventListener(type, (event) => this["on" + type]?.(event));
+      }
+      all.set(this.#id, this);
+      tell("open", this, this.#id);
+    }
+    send() {
+      if (this.readyState === 0) throw new DOMException("Still connecting", "InvalidStateError");
+      if (this.readyState === 1) tell("send", this, this.#id);
+    }
+    close(code = 1000, reason = "") {
+      if (this.readyState > 1) return;
+      this.readyState = 2;
+      setTimeout(() => this.finish(code, reason));
+    }
+    finish(code, reason) {
+      this.readyState = 3;
+      this.dispatchEvent(new CloseEvent("close", { code, reason, wasClean: code === 1000 }));
+    }
+  }
+  window.WebSocket = WebSocket;
+  window.__relive_sockets = {
+    open(id) {
+      const socket = all.get(id);
+      if (socket?.readyState !== 0) return;
+      socket.readyState = 1;
+      socket.dispatchEvent(new Event("open"));
+    },
+    refuse(id) {
+      const socket = all.get(id);
+      if (!socket) return;
+      socket.readyState = 3;
+      socket.dispatchEvent(new Event("error"));
+      socket.finish(1006, "");
+    },
+    deliver(id, data, binary) {
+      const socket = all.get(id);
+      if (socket?.readyState !== 1) return;
+      if (binary) {
+        const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+        data = socket.binaryType === "blob" ? new Blob([bytes]) : bytes.buffer;
+      }
+      socket.dispatchEvent(new MessageEvent("message", { data, origin: new URL(socket.url).origin }));
+    },
+  };
+})()"#

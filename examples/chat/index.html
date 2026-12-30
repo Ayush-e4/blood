@@ -1,0 +1,30 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Chat</title>
+<style>body{font:16px system-ui;max-width:30rem;margin:3rem auto}button{font:inherit;padding:.3rem .7rem}</style>
+<h1 id="hello">Connecting...</h1>
+<div id="rooms" hidden><button id="lobby">Lobby</button> <button id="attic">Attic</button></div>
+<p id="people"></p>
+<script>
+const waiting = new Map();
+let asked = 0;
+const live = new WebSocket("ws://" + location.host + "/live");
+live.binaryType = "arraybuffer";
+live.onmessage = ({ data }) => {
+  // The rooms stay hidden until both the greeting and the binary message have arrived intact.
+  if (typeof data !== "string") {
+    rooms.hidden = [...new Uint8Array(data)].join() !== "0,255,7" || !hello.textContent.includes("wörld");
+    return;
+  }
+  const message = JSON.parse(data);
+  if (message.hello) hello.textContent = "Hello " + message.hello;
+  else waiting.get(message.id)(message.people);
+};
+const ask = (room) => {
+  const id = ++asked;
+  waiting.set(id, (list) => { people.textContent = room + ": " + list.join(", "); });
+  live.send(JSON.stringify({ id, room }));
+};
+lobby.onclick = () => ask("lobby");
+attic.onclick = () => ask("attic");
+</script>

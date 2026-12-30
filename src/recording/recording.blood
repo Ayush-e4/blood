@@ -33,6 +33,24 @@ pub struct Step {
     pub at_ms: u64
 }
 
+/// One WebSocket message.
+@derive(std.Json)
+pub struct Frame {
+    /// Sent by the page, not by the server.
+    pub sent: bool
+    pub binary: bool
+    /// The text, or base64 when `binary`.
+    pub data: str
+    /// How many steps the user had done by then.
+    pub after_step: u64
+}
+
+@derive(std.Json)
+pub struct Socket {
+    pub url: str
+    pub frames: Vec<Frame>
+}
+
 @derive(std.Json)
 pub struct Recording {
     pub version: u64
@@ -41,6 +59,8 @@ pub struct Recording {
     pub responses: Vec<Response>
     /// First line of every script error, in order.
     pub errors: Vec<str>
+    /// Every WebSocket the page opened, in order. Older files have none.
+    pub sockets: Vec<Socket> = []
 }
 
 pub fn Recording.new(start_url: str) -> Recording {
