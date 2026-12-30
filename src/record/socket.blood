@@ -1,0 +1,29 @@
+/// Copies WebSocket messages into the recording.
+namespace relive.record
+
+priv const BINARY_OPCODE: u64 = 2
+
+/// Reads one of Chrome's `Network.webSocket...` events. `ids` holds Chrome's id for each socket.
+pub fn note_socket(mut r: relive.recording.Recording, mut ids: Vec<str>, method: str, params: str)
+    fails { std.json.Bad } {
+    let event = std.json.Cursor.new(std.bytes.of_str(params))
+    let id = event.field("requestId")?.as_str()?
+    if method == "Network.webSocketCreated" {
+        ids.push(id)
+        r.sockets.push(relive.recording.Socket { url: event.str_or("url", "")?, frames: [] })
+        return
+    }
+    let message = event.field("response")?
+    let frame = relive.recording.Frame {
+        sent: method == "Network.webSocketFrameSent",
+        binary: message.u64_or("opcode", 1)? == BINARY_OPCODE,
+        data: message.str_or("payloadData", "")?,
+        after_step: r.steps.len(),
+    }
+    for i in 0..ids.len() {
+        if ids[i] == id {
+            r.sockets[i].frames.push(move frame)
+            return
+        }
+    }
+}

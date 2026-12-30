@@ -1,0 +1,47 @@
+namespace relive.replay
+
+priv fn frame(sent: bool, data: str, after_step: u64) -> relive.recording.Frame {
+    relive.recording.Frame { sent, binary: false, data: data.clone(), after_step }
+}
+
+priv fn texts(due: Vec<Delivery>) -> str {
+    let out = ""
+    for d in due { out.push("${d.data} ") }
+    out
+}
+
+test "a message waits for its step and for what the page sends first" {
+    let s = Sockets.new([relive.recording.Socket { url: "ws://a/", frames: [
+        frame(false, "hi", 0), frame(true, "ask", 1), frame(false, "answer", 1),
+    ] }])
+    assert s.open("1", "ws://a/")
+    assert texts(s.take_due(true)) == "hi "
+    s.step = 1
+    assert texts(s.take_due(true)) == ""
+    s.sent("1")
+    assert texts(s.take_due(true)) == "answer "
+    assert texts(s.take_due(true)) == ""
+}
+
+test "a quiet page still gets its messages" {
+    let s = Sockets.new([relive.recording.Socket { url: "ws://a/", frames: [
+        frame(true, "ask", 0), frame(false, "answer", 0),
+    ] }])
+    assert s.open("1", "ws://a/")
+    assert texts(s.take_due(true)) == ""
+    assert texts(s.take_due(false)) == "answer "
+}
+
+test "sockets are matched by address, and a reconnect gets the last one again" {
+    let s = Sockets.new([
+        relive.recording.Socket { url: "ws://a/", frames: [frame(false, "one", 0)] },
+        relive.recording.Socket { url: "ws://a/", frames: [frame(false, "two", 0)] },
+    ])
+    assert !s.open("0", "ws://other/")
+    assert s.open("1", "ws://a/")
+    assert texts(s.take_due(true)) == "one "
+    assert s.open("2", "ws://a/")
+    assert texts(s.take_due(true)) == "two "
+    assert s.open("3", "ws://a/")
+    assert texts(s.take_due(true)) == "two "
+}

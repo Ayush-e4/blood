@@ -21,7 +21,7 @@ One step at a time, in order. A step is finished when its check passes, not befo
 
 Not now, unless a step above proves one of these blocks normal apps.
 
-- WebSockets and other live streams
+- Server-sent events (WebSockets moved up: Next.js needs them to load in development)
 - Extra tabs and file uploads
 - Windows
 - Editing and resending requests

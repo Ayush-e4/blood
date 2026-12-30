@@ -1,4 +1,4 @@
-/// Records the sample shop's bug, stops the shop, and replays the file.
+/// Records the sample apps' bugs, stops their servers, and replays the files.
 namespace relive.cli
 
 priv fn settle(mut r: relive.record.Recorder, mut b: relive.cdp.Browser, quiet_ms: u64)
@@ -6,22 +6,27 @@ priv fn settle(mut r: relive.record.Recorder, mut b: relive.cdp.Browser, quiet_m
     while b.next_event(quiet_ms * 1_000_000)? is .Some(event) { r.handle(mut b, event)? }
 }
 
-/// Uses the shop as a person would, until the coupon bug happens.
-priv fn record_bug(profile: str, file: str)
+priv fn coupon_bug() -> Vec<str> {
+    [
+        "document.querySelector('[data-testid=add-1]').click()",
+        "code.value = 'OLD'; code.dispatchEvent(new Event('input', { bubbles: true }))",
+        "document.querySelector('#apply').click()",
+    ]
+}
+priv fn chat_bug() -> Vec<str> { ["lobby.click()", "attic.click()"] }
+
+/// Uses the sample app `name` as a person would, one script per action.
+priv fn record_bug(name: str, actions: Vec<str>, profile: str, file: str)
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
     fails { relive.cdp.Error, std.Malformed, std.json.Bad, std.sys.IoError } {
-    let shop = relive.sample.Shop.open()?
+    let shop = relive.sample.Sample.open(name)?
     defer shop.close()
     let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile, true)?
     defer browser.close()
     let session = browser.attach()?
     let recorder = relive.record.Recorder.start(mut browser, session, shop.url())?
     settle(mut recorder, mut browser, 700)?
-    for script in [
-        "document.querySelector('[data-testid=add-1]').click()",
-        "code.value = 'OLD'; code.dispatchEvent(new Event('input', { bubbles: true }))",
-        "document.querySelector('#apply').click()",
-    ] {
+    for script in actions {
         browser.send(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(script)}}")?
         settle(mut recorder, mut browser, 400)?
     }
@@ -34,7 +39,7 @@ test "the same bug happens again with the server off" {
         let folder = std.r#test.TempDir.with_prefix("relive")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let file = folder.join("bug.relive")?
-        record_bug(folder.join("profile")?, file)?
+        record_bug("cart", coupon_bug(), folder.join("profile")?, file)?
         let outcome = try_run(["replay", file, "--headless"])?
         assert outcome.text.contains("Same bug again: TypeError")
         assert outcome.code == 0
@@ -47,12 +52,28 @@ test "says so when the bug does not happen" {
         let folder = std.r#test.TempDir.with_prefix("relive")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let file = folder.join("bug.relive")?
-        record_bug(folder.join("profile")?, file)?
+        record_bug("cart", coupon_bug(), folder.join("profile")?, file)?
         let changed = relive.recording.load(file)?
         changed.steps.truncate(1)
         changed.save(file)?
         let outcome = try_run(["replay", file, "--headless"])?
         assert outcome.text.contains("did not happen again")
         assert outcome.code == 1
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "live messages are replayed with the server off" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        record_bug("chat", chat_bug(), folder.join("profile")?, file)?
+        let saved = relive.recording.load(file)?
+        assert saved.sockets.len() == 1
+        assert saved.sockets[0].frames.len() == 6
+        let outcome = try_run(["replay", file, "--headless"])?
+        assert outcome.text.contains("Same bug again: TypeError")
+        assert outcome.code == 0
     }
 }

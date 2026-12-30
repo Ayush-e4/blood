@@ -9,6 +9,7 @@ priv const FIND_LIMIT: u64 = 10_000 * MILLI
 pub struct Player {
     priv session: str
     priv answers: Answers
+    priv sockets: Sockets
     /// First line of every script error seen, in order.
     pub errors: Vec<str>
 }
@@ -17,17 +18,24 @@ pub struct Player {
 @derive(Copy)
 priv struct Point { x: f64, y: f64 }
 
-/// Opens the recorded page. Takes the recording's replies.
-pub fn Player.start(mut b: relive.cdp.Browser, session: str, url: str, move answers: Answers) -> Player
+/// Opens the recorded page.
+pub fn Player.start(mut b: relive.cdp.Browser, session: str, recording: relive.recording.Recording) -> Player
     needs { std.sys.Clock } fails { relive.cdp.Error } {
     b.call(session, "Page.enable", "{}")?
     b.call(session, "Runtime.enable", "{}")?
     b.call(session, "Network.enable", "{}")?
     b.call(session, "Network.setCacheDisabled", "{\"cacheDisabled\":true}")?
     b.call(session, "Network.setBypassServiceWorker", "{\"bypass\":true}")?
+    b.call(session, "Runtime.addBinding", "{\"name\":\"$SOCKET_BINDING\"}")?
+    let script = std.json.encode(SOCKET_SCRIPT)
+    b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$script}")?
     b.call(session, "Fetch.enable", "{\"patterns\":[{\"urlPattern\":\"*\"}]}")?
-    b.send(session, "Page.navigate", "{\"url\":${std.json.encode(url)}}")?
-    Player { session: session.clone(), answers, errors: [] }
+    b.send(session, "Page.navigate", "{\"url\":${std.json.encode(recording.start_url)}}")?
+    Player {
+        session: session.clone(), errors: [],
+        answers: Answers.new(recording.responses.clone()),
+        sockets: Sockets.new(recording.sockets.clone()),
+    }
 }
 
 /// Requests that the recording had no reply for.
@@ -37,6 +45,10 @@ priv fn handle(mut p: Player, mut b: relive.cdp.Browser, event: relive.cdp.Messa
     fails { relive.cdp.Error, std.json.Bad } {
     match event.method {
         "Fetch.requestPaused" => answer(mut b, p.session, mut p.answers, event.body)?,
+        "Runtime.bindingCalled" => {
+            hear_socket(mut b, p.session, mut p.sockets, event.body)?
+            let _ = deliver(mut b, p.session, mut p.sockets, true)?
+        }
         "Runtime.exceptionThrown" => p.errors.push(relive.record.exception_line(event.body)?),
         "Target.detachedFromTarget" | "Inspector.detached" => {
             fail relive.cdp.Error { message: "the tab was closed", closed: true }
@@ -48,7 +60,13 @@ priv fn handle(mut p: Player, mut b: relive.cdp.Browser, event: relive.cdp.Messa
 /// Answers requests until the page has been quiet for `quiet` nanoseconds.
 pub fn Player.settle(mut p: Player, mut b: relive.cdp.Browser, quiet: u64)
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
-    while b.next_event(quiet)? is .Some(event) { handle(mut p, mut b, event)? }
+    while true {
+        if b.next_event(quiet)? is .Some(event) {
+            handle(mut p, mut b, event)?
+        } else if !deliver(mut b, p.session, mut p.sockets, false)? {
+            return
+        }
+    }
 }
 
 /// Runs a script and returns the raw JSON of its value. `None` if the page was not ready.
@@ -103,6 +121,7 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     let point = find(mut p, mut b, step.selector)?
     let selector = std.json.encode(step.selector)
+    p.sockets.step += 1
     match step.kind {
         "click" => click(p, mut b, point)?,
         "input" | "select" => {

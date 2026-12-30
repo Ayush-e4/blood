@@ -6,6 +6,8 @@ priv const SECOND: u64 = 1_000_000_000
 pub struct Recorder {
     pub recording: relive.recording.Recording
     priv session: str
+    /// Chrome's ids for `recording.sockets`, in the same order.
+    priv socket_ids: Vec<str>
 }
 
 /// Opens `url` in the attached tab and starts watching it.
@@ -22,7 +24,7 @@ pub fn Recorder.start(mut b: relive.cdp.Browser, session: str, url: str) -> Reco
     let patterns = "{\"patterns\":[{\"urlPattern\":\"*\",\"requestStage\":\"Response\"}]}"
     b.call(session, "Fetch.enable", patterns)?
     b.send(session, "Page.navigate", "{\"url\":${std.json.encode(url)}}")?
-    Recorder { recording: relive.recording.Recording.new(url), session: session.clone() }
+    Recorder { recording: relive.recording.Recording.new(url), session: session.clone(), socket_ids: [] }
 }
 
 priv fn read_step(params: str) -> relive.recording.Step fails { std.json.Bad } {
@@ -44,6 +46,9 @@ pub fn Recorder.handle(mut r: Recorder, mut b: relive.cdp.Browser, event: relive
             r.recording.responses.push(move response)
         }
         "Runtime.bindingCalled" => r.recording.add_step(read_step(event.body)?),
+        "Network.webSocketCreated" | "Network.webSocketFrameReceived" | "Network.webSocketFrameSent" => {
+            note_socket(mut r.recording, mut r.socket_ids, event.method, event.body)?
+        }
         "Runtime.exceptionThrown" => r.recording.errors.push(exception_line(event.body)?),
         "Target.detachedFromTarget" | "Inspector.detached" => { return false }
         _ => {}

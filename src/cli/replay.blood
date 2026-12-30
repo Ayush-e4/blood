@@ -38,8 +38,7 @@ pub fn replay(args: Vec<str>) -> u8
     let browser = relive.cdp.Browser.launch(chrome, profile, headless)?
     defer browser.close()
     let session = browser.attach()?
-    let answers = relive.replay.Answers.new(recording.responses.clone())
-    let player = relive.replay.Player.start(mut browser, session, recording.start_url, move answers)?
+    let player = relive.replay.Player.start(mut browser, session, recording)?
     player.settle(mut browser, 300 * MILLI)?
     for step in recording.steps {
         if !headless { player.settle(mut browser, WATCHABLE)? }
