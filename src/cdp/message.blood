@@ -1,0 +1,58 @@
+/// Messages of the Chrome DevTools Protocol: JSON texts separated by a zero byte.
+namespace relive.cdp
+
+/// Anything that went wrong while talking to Chrome, in words for the user.
+pub struct Error {
+    pub message: str
+}
+
+impl std.Show for Error {
+    fn show(e: Error, mut out: str) { out.push(e.message) }
+}
+
+/// A reply (`id` is above 0) or an event (`method` is set).
+pub struct Message {
+    pub id: u64 = 0
+    pub method: str = ""
+    pub session: str = ""
+    /// Chrome's reason when a command was refused, else empty.
+    pub error: str = ""
+    /// Raw JSON: the reply's `result` or the event's `params`.
+    pub body: str = "{}"
+}
+
+/// Builds one command. `params` is raw JSON; an empty `session` addresses the browser itself.
+pub fn encode_command(id: u64, session: str, method: str, params: str) -> str {
+    let out = "{\"id\":$id,\"method\":${std.json.encode(method)},\"params\":$params"
+    if !session.is_empty() {
+        out.push(",\"sessionId\":${std.json.encode(session)}")
+    }
+    out.push("}")
+    out
+}
+
+/// Reads one message that Chrome sent.
+pub fn Message.parse(text: str) -> Message fails { std.json.Bad } {
+    let root = std.json.Cursor.new(std.bytes.of_str(text))
+    let message = Message {
+        id: root.u64_or("id", 0)?,
+        method: root.str_or("method", "")?,
+        session: root.str_or("sessionId", "")?,
+    }
+    if root.get_field("error")? is .Some(error) {
+        message.error = error.str_or("message", "unknown error")?
+    }
+    let key = if message.id > 0 { "result" } else { "params" }
+    if root.get_field(key)? is .Some(body) {
+        message.body = std.bytes.to_str(body.raw()?) ?? "{}"
+    }
+    message
+}
+
+/// Removes and returns the first complete text in `rx`, or `None` if more bytes are needed.
+pub fn take_frame(mut rx: std.bytes.Bytes) -> Option<str> fails { std.Malformed } {
+    let .Some(end) = std.bytes.find_byte_opt(rx.view_of(), 0) else { return .None }
+    let text = std.bytes.to_str(rx.view_of()[0..end])?
+    rx.consume(end + 1)
+    .Some(text)
+}

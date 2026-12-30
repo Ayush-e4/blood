@@ -1,0 +1,140 @@
+/// A running Chrome, controlled through a private pipe. No network port is opened.
+namespace relive.cdp
+
+priv const SECOND: u64 = 1_000_000_000
+priv const CALL_LIMIT: u64 = 30 * SECOND
+
+/// Chrome talks on descriptors 3 and 4. The shell connects them to our stdin and stdout.
+priv const CONNECT: str = "exec \"$$0\" \"$$@\" 3<&0 4>&1 0</dev/null 1>/dev/null 2>/dev/null"
+
+/// Must be ended with `close` or `abort`.
+pub linear struct Browser {
+    priv child: std.sys.IoChild
+    priv rx: std.bytes.Bytes
+    priv last_id: u64
+    priv events: Vec<Message>
+}
+
+/// Starts Chrome with its own `profile` folder, apart from the user's normal Chrome.
+pub fn Browser.launch(chrome: str, profile: str, headless: bool) -> Browser
+    needs { std.sys.Process } fails { Error } {
+    let command = std.sys.command("/bin/sh")
+    let args: Vec<str> = [
+        "-c", CONNECT, chrome.clone(),
+        "--remote-debugging-pipe", "--no-first-run", "--no-default-browser-check",
+        "--user-data-dir=$profile",
+    ]
+    if headless { args.push("--headless=new") }
+    args.push("about:blank")
+    for arg in args { std.sys.arg(mut command, arg) }
+    let options = std.sys.SpawnOptions { stderr: .Null, ..std.sys.SpawnOptions.piped() }
+    let child = std.sys.spawn_io(command, options) catch {
+        std.sys.IoError { .. } => fail Error { message: "could not start Chrome at '$chrome'" }
+    }
+    Browser { child, rx: std.bytes.Bytes.new(), last_id: 0, events: [] }
+}
+
+/// Waits up to `wait` nanoseconds for the next message, or returns `None`.
+priv fn read_message(mut b: Browser, wait: u64) -> Option<Message>
+    needs { std.sys.Clock } fails { Error } {
+    let deadline = std.sys.Clock.now() + wait
+    while true {
+        let frame = take_frame(mut b.rx) catch {
+            std.Malformed { .. } => fail Error { message: "Chrome sent text that is not UTF-8" }
+        }
+        if frame is .Some(text) {
+            let message = Message.parse(text) catch {
+                _ => fail Error { message: "Chrome sent a message that is not valid JSON" }
+            }
+            return .Some(message)
+        }
+        let now = std.sys.Clock.now()
+        if now >= deadline { return .None }
+        let count = b.child.read_stdout_within(mut b.rx, deadline - now) catch {
+            std.sys.IoError { kind, .. } => {
+                if kind is .TimedOut { return .None }
+                fail Error { message: "lost the connection to Chrome" }
+            }
+        }
+        if count == 0 { fail Error { message: "Chrome was closed" } }
+    }
+    .None
+}
+
+/// Sends a command without waiting for its reply. Returns the command's id.
+pub fn Browser.send(mut b: Browser, session: str, method: str, params: str) -> u64
+    fails { Error } {
+    b.last_id += 1
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(encode_command(b.last_id, session, method, params))
+    bytes.push_byte(0)
+    b.child.write_all(bytes.view_of()) catch {
+        std.sys.IoError { .. } => fail Error { message: "lost the connection to Chrome" }
+    }
+    b.last_id
+}
+
+/// Sends a command and returns its raw JSON result. Events that arrive meanwhile are kept.
+pub fn Browser.call(mut b: Browser, session: str, method: str, params: str) -> str
+    needs { std.sys.Clock } fails { Error } {
+    let id = b.send(session, method, params)?
+    let deadline = std.sys.Clock.now() + CALL_LIMIT
+    while true {
+        let now = std.sys.Clock.now()
+        if now >= deadline { break }
+        let .Some(message) = read_message(mut b, deadline - now)? else { break }
+        if message.id == id {
+            if message.error.is_empty() { return message.body.clone() }
+            fail Error { message: "$method: ${message.error}" }
+        }
+        if message.id == 0 { b.events.push(message.clone()) }
+    }
+    fail Error { message: "Chrome did not answer $method in time" }
+}
+
+/// Returns the next event, waiting up to `wait` nanoseconds.
+pub fn Browser.next_event(mut b: Browser, wait: u64) -> Option<Message>
+    needs { std.sys.Clock } fails { Error } {
+    if !b.events.is_empty() { return (try b.events.remove(0)).ok() }
+    let deadline = std.sys.Clock.now() + wait
+    while true {
+        let now = std.sys.Clock.now()
+        let left = if now < deadline { deadline - now } else { 0 }
+        let .Some(message) = read_message(mut b, left)? else { return .None }
+        if message.id == 0 { return .Some(message.clone()) }
+    }
+    .None
+}
+
+/// Connects to the open tab and returns its session.
+pub fn Browser.attach(mut b: Browser) -> str needs { std.sys.Clock } fails { Error } {
+    let reply = b.call("", "Target.getTargets", "{}")?
+    let target = first_page(reply) catch {
+        _ => fail Error { message: "Chrome sent an unexpected list of tabs" }
+    }
+    let params = "{\"targetId\":${std.json.encode(target)},\"flatten\":true}"
+    let attached = b.call("", "Target.attachToTarget", params)?
+    std.json.Cursor.new(std.bytes.of_str(attached)).str_or("sessionId", "") catch {
+        _ => fail Error { message: "Chrome refused to attach to the tab" }
+    }
+}
+
+/// The id of the first page in a `Target.getTargets` reply.
+pub fn first_page(reply: str) -> str fails { std.json.Bad, NotFound } {
+    let targets = std.json.Cursor.new(std.bytes.of_str(reply)).field("targetInfos")?
+    while targets.next_elem()? is .Some(target) {
+        if target.str_or("type", "")? == "page" { return target.str_or("targetId", "")? }
+    }
+    fail NotFound {}
+}
+
+/// Asks Chrome to quit, and stops it if it has not done so after five seconds.
+pub fn Browser.close(move b: Browser) needs { std.sys.Process } {
+    let Browser { child, .. } = move b
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_str(encode_command(999_999_999, "", "Browser.close", "{}"))
+    bytes.push_byte(0)
+    let _ = try child.write_all(bytes.view_of())
+    let _ = try child.wait_within(5 * SECOND)
+    child.abort()
+}

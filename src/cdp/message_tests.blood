@@ -1,0 +1,41 @@
+namespace relive.cdp
+
+test "a command names its session only when it has one" {
+    assert encode_command(1, "", "Page.enable", "{}")
+        == "{\"id\":1,\"method\":\"Page.enable\",\"params\":{}}"
+    assert encode_command(2, "S", "Page.enable", "{}")
+        == "{\"id\":2,\"method\":\"Page.enable\",\"params\":{},\"sessionId\":\"S\"}"
+}
+
+test "parses a reply" {
+    let m = Message.parse("{\"id\":7,\"result\":{\"a\":[1,2]}}")?
+    assert m.id == 7
+    assert m.error == ""
+    assert m.body == "{\"a\":[1,2]}"
+}
+
+test "parses an event with its session" {
+    let m = Message.parse("{\"method\":\"Page.loadEventFired\",\"params\":{\"t\":1},\"sessionId\":\"S\"}")?
+    assert m.id == 0
+    assert m.method == "Page.loadEventFired"
+    assert m.session == "S"
+    assert m.body == "{\"t\":1}"
+}
+
+test "keeps Chrome's reason when a command is refused" {
+    let m = Message.parse("{\"id\":3,\"error\":{\"code\":-32601,\"message\":\"no such method\"}}")?
+    assert m.error == "no such method"
+}
+
+test "frames can arrive in pieces or together" {
+    let rx = std.bytes.Bytes.new()
+    rx.push_str("{\"id\":")
+    assert take_frame(mut rx)? is .None
+    rx.push_str("1}")
+    rx.push_byte(0)
+    rx.push_str("{}")
+    rx.push_byte(0)
+    assert (take_frame(mut rx)? ?? "") == "{\"id\":1}"
+    assert (take_frame(mut rx)? ?? "") == "{}"
+    assert take_frame(mut rx)? is .None
+}
