@@ -1,0 +1,53 @@
+/// Makes a page's random numbers repeatable, so a replay sends the same ids as the recording.
+namespace relive.recording
+
+/// Each function has its own sequence, so an extra call to one does not shift the others. The
+/// sequences also differ between page loads, or an app would create the same ids twice.
+priv const TEMPLATE: str = r#"(() => {
+  if (window.top !== window) return;
+  let load = 0;
+  try {
+    load = Number(sessionStorage.getItem("__relive_load") ?? 0) + 1;
+    sessionStorage.setItem("__relive_load", load);
+  } catch {}
+  const sequence = (name) => {
+    let h = 2166136261;
+    const next = () => {
+      h = Math.imul(h ^ (h >>> 16), 2246822507);
+      h = Math.imul(h ^ (h >>> 13), 3266489909);
+      return (h ^= h >>> 16) >>> 0;
+    };
+    for (const c of ["SEED", name, load, history.length, location.href].join("|")) {
+      h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    }
+    let [a, b, c, d] = [next(), next(), next(), 1];
+    const step = () => {
+      const t = (a + b + d++) | 0;
+      a = b ^ (b >>> 9);
+      b = (c + (c << 3)) | 0;
+      c = ((c << 21) | (c >>> 11)) + t | 0;
+      return t >>> 0;
+    };
+    for (let i = 0; i < 12; i++) step();
+    return step;
+  };
+  const number = sequence("random"), bytes = sequence("bytes"), uuid = sequence("uuid");
+  Math.random = () => ((number() >>> 5) * 67108864 + (number() >>> 6)) / 9007199254740992;
+  const real = Crypto.prototype.getRandomValues;
+  Crypto.prototype.getRandomValues = function (array) {
+    real.call(this, array);
+    const view = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+    for (let i = 0; i < view.length; i++) view[i] = bytes() >>> 24;
+    return array;
+  };
+  if (!Crypto.prototype.randomUUID) return;
+  Crypto.prototype.randomUUID = () => {
+    const hex = Array.from({ length: 4 }, () => uuid().toString(16).padStart(8, "0")).join("");
+    const variant = "89ab"[parseInt(hex[16], 16) & 3];
+    return [hex.slice(0, 8), hex.slice(8, 12), "4" + hex.slice(13, 16), variant + hex.slice(17, 20),
+      hex.slice(20)].join("-");
+  };
+})()"#
+
+/// The script to run in every page before the app's own code.
+pub fn random_script(seed: u64) -> str { TEMPLATE.replace("SEED", "$seed") }

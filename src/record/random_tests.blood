@@ -1,0 +1,41 @@
+namespace relive.record
+
+priv const ASK: str = "[Math.random(), crypto.randomUUID(), crypto.getRandomValues(new Uint8Array(4)).join()].join(' ')"
+
+/// Loads the sample shop twice and returns the random values each load gets.
+priv fn two_loads(url: str, seed: u64) -> Vec<str>
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
+    fails { relive.cdp.Error, std.json.Bad, std.sys.IoError } {
+    let profile = relive.cdp.make_profile()?
+    defer relive.cdp.remove_profile(profile)
+    let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile, true)?
+    defer browser.close()
+    let session = browser.attach()?
+    let random = std.json.encode(relive.recording.random_script(seed))
+    browser.call(session, "Page.enable", "{}")?
+    browser.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$random}")?
+    let seen: Vec<str> = []
+    for _ in 0..2 {
+        browser.call(session, "Page.navigate", "{\"url\":${std.json.encode(url)}}")?
+        while browser.next_event(500_000_000)? is .Some(_) {}
+        let reply = browser.call(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(ASK)}}")?
+        seen.push(std.json.Cursor.new(std.bytes.of_str(reply)).field("result")?.str_or("value", "")?)
+    }
+    seen
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "random numbers repeat for a seed but differ between loads" {
+    provide { std.sys.Host } {
+        let shop = relive.sample.Sample.open("cart")?
+        defer shop.close()
+        let first = two_loads(shop.url(), 7)?
+        let again = two_loads(shop.url(), 7)?
+        let other = two_loads(shop.url(), 8)?
+        assert first[0].len() > 40
+        assert first[0] == again[0]
+        assert first[1] == again[1]
+        assert first[0] != first[1]
+        assert first[0] != other[0]
+    }
+}
