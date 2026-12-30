@@ -13,11 +13,16 @@ One step at a time, in order. A step is finished when its check passes, not befo
   numbers are done, because Next.js needed them.
   *Done when:* each test bug repeats 20 times out of 20.
   *Result:* ten bugs, 20 out of 20 each on macOS. The test suite passed 66 times out of 66 on Linux.
-- [ ] **3. Make it easy to install.** One command, without needing Blood.
+- [ ] **3. Battle test, round 1.** Fix the first two gaps under Later, then record and replay real
+  bugs in 10 popular open source apps of different kinds. Use bugs that were already fixed: go back
+  to the broken version of the app. Compare how the page ends up too, not only its errors. Run other
+  people's code on GitHub's machines, not on our own.
+  *Done when:* every failure is fixed or listed as a known limit.
+- [ ] **4. Make it easy to install.** One command, without needing Blood.
   *Done when:* someone new installs it and replays a file in under 2 minutes.
-- [ ] **4. Launch.** A short video, a clear README and a post.
+- [ ] **5. Launch.** A short video, a clear README and a post.
   *Done when:* it is posted and people can report problems.
-- [ ] **5. Turn bugs into tests.** `relive test` repeats the steps on the live app to check that the
+- [ ] **6. Turn bugs into tests.** `relive test` repeats the steps on the live app to check that the
   bug is fixed.
   *Done when:* it fails on the broken sample shop and passes on a fixed one.
 
@@ -32,6 +37,11 @@ Not now, unless a step above proves one of these blocks normal apps.
 - Windows
 - Editing and resending requests
 - Hiding logins and keys automatically
+
+### Battle test, later rounds
+
+- **Round 2:** 30 apps, run automatically. Move on when at least 90% replay correctly.
+- **Round 3:** 100 apps, repeated before each release. The success rate must not drop.
 
 ## How we work
 
