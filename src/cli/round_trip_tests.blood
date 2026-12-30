@@ -43,6 +43,7 @@ priv fn record_bug(name: str, actions: Vec<str>, pause_ms: u64, profile: str, fi
     settle(mut recorder, mut browser, 1700)?
     // Fails here, and not in the replay, when the page missed an action.
     assert recorder.recording.steps.len() == actions.len()
+    recorder.finish()
     recorder.recording.save(file)?
 }
 
@@ -172,5 +173,12 @@ test "a page that arrives late does not block the replay" {
 test "pop-up questions get the same answers" {
     provide { std.sys.Host } {
         assert search_bug(["rename.click()"], 150)?.contains("Same bug again: Error: The name Ada is taken")
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a request the page cancels is cancelled again" {
+    provide { std.sys.Host } {
+        assert search_bug(["report.click()"], 150)?.contains("Same bug again: Error: The report took too long")
     }
 }

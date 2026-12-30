@@ -29,8 +29,11 @@ pub fn Answers.pick(mut a: Answers, method: str, url: str, post_data: str) -> Op
     for i in 0..a.responses.len() {
         let r = a.responses[i]
         if r.method == method && r.url == url && r.post_data == post_data {
-            last = .Some(i)
-            if !a.used[i] { break }
+            if !a.used[i] {
+                last = .Some(i)
+                break
+            }
+            if last is .None || !r.unanswered { last = .Some(i) }
         }
     }
     if last is .Some(i) {
@@ -66,7 +69,8 @@ pub fn Answers.ask(mut a: Answers, mut b: relive.cdp.Browser, session: str, para
     let picked = a.pick(
         request.str_or("method", "GET")?, request.str_or("url", "")?, request.str_or("postData", "")?)
     match picked {
-        .Some(reply) => a.waiting.push(Waiting { request: id, reply })
+        // Without an answer, the page cancels it as it did before.
+        .Some(reply) => if !a.responses[reply].unanswered { a.waiting.push(Waiting { request: id, reply }) }
         .None => refuse(mut b, session, id)?
     }
 }

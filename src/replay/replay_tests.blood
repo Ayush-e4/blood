@@ -74,3 +74,12 @@ test "a slow page is behind until it asks, or until relive gives up" {
     a.give_up(2)
     assert !a.behind(2)
 }
+
+test "a request without a reply is matched once, then answered ones are preferred" {
+    let cancelled = saved("/n", "", "")
+    cancelled.unanswered = true
+    let a = Answers.new([saved("/n", "", "1"), move cancelled])
+    assert (a.pick("GET", "/n", "") ?? 9) == 0
+    assert (a.pick("GET", "/n", "") ?? 9) == 1
+    assert (a.pick("GET", "/n", "") ?? 9) == 0
+}

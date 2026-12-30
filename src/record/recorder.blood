@@ -12,6 +12,7 @@ pub struct Recorder {
     priv started: u64
     /// Chrome's ids for `recording.sockets`, in the same order.
     priv socket_ids: Vec<str>
+    priv open: Vec<OpenRequest>
 }
 
 /// Opens `url` in the attached tab and starts watching it.
@@ -36,7 +37,7 @@ pub fn Recorder.start(mut b: relive.cdp.Browser, session: str, url: str) -> Reco
     recording.started_wall_ms = std.time.wall_ns() / 1_000_000
     let started = std.sys.Clock.now()
     b.send(session, "Page.navigate", "{\"url\":${std.json.encode(url)}}")?
-    Recorder { recording, session: session.clone(), started, socket_ids: [] }
+    Recorder { recording, session: session.clone(), started, socket_ids: [], open: [] }
 }
 
 /// Runs a script and returns the text it gives.
@@ -69,6 +70,11 @@ pub fn Recorder.handle(mut r: Recorder, mut b: relive.cdp.Browser, event: relive
             response.at_ms = r.now_ms()
             response.after_step = r.recording.steps.len()
             r.recording.responses.push(move response)
+            let network_id = std.json.Cursor.new(std.bytes.of_str(event.body)).str_or("networkId", "")?
+            note_saved(r.recording, mut r.open, network_id)
+        }
+        "Network.requestWillBeSent" | "Network.loadingFinished" | "Network.loadingFailed" => {
+            note_request(mut r.recording, mut r.open, event.method, event.body, r.now_ms())?
         }
         "Runtime.bindingCalled" => {
             let step = read_step(event.body)?
@@ -89,6 +95,11 @@ pub fn Recorder.handle(mut r: Recorder, mut b: relive.cdp.Browser, event: relive
         _ => {}
     }
     true
+}
+
+/// Completes the recording. Nothing may be handled after this.
+pub fn Recorder.finish(mut r: Recorder) needs { std.sys.Clock } {
+    note_end(mut r.recording, mut r.open, r.now_ms())
 }
 
 /// Watches until the user closes the tab or quits Chrome.
