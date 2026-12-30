@@ -9,6 +9,8 @@ priv const QUIET: u64 = 150 * MILLI
 /// The page gets this long to react to a step before replies that followed the step.
 priv const REACT: u64 = 20 * MILLI
 priv const FIND_LIMIT: u64 = 10_000 * MILLI
+/// How long to wait for the page to answer one question.
+priv const ANSWER_LIMIT: u64 = 1_000 * MILLI
 /// After this long without finding an element, replies stop waiting for their moment.
 priv const HOLD_LIMIT: u64 = 3_000 * MILLI
 /// How long a slow page may take to ask for what it had when recorded.
@@ -109,19 +111,21 @@ priv fn wait_for_turn(mut p: Player, mut b: relive.cdp.Browser, at_ms: u64)
 }
 
 /// Runs a script and returns the raw JSON of its value. `None` if the page was not ready.
-priv fn evaluate(p: Player, mut b: relive.cdp.Browser, script: str) -> Option<str>
+/// The page is served meanwhile, because Chrome does not answer until an opening page arrives.
+priv fn evaluate(mut p: Player, mut b: relive.cdp.Browser, script: str) -> Option<str>
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     let params = "{\"returnByValue\":true,\"expression\":${std.json.encode(script)}}"
-    let reply = b.call(p.session, "Runtime.evaluate", params) catch {
-        relive.cdp.Error { message, closed } => {
-            if closed { fail relive.cdp.Error { message, closed } }
-            return .None
+    b.ask(p.session, "Runtime.evaluate", params)?
+    let deadline = std.sys.Clock.now() + ANSWER_LIMIT
+    while std.sys.Clock.now() < deadline {
+        p.run(mut b, MILLI)?
+        if b.take_reply() is .Some(reply) {
+            if !reply.error.is_empty() { return .None }
+            let result = std.json.Cursor.new(std.bytes.of_str(reply.body)).field("result")?
+            let .Some(value) = result.get_field("value")? else { return .None }
+            if value.kind()? is .Null { return .None }
+            return (try std.bytes.to_str(value.raw()?)).ok()
         }
-    }
-    let result = std.json.Cursor.new(std.bytes.of_str(reply)).field("result")?
-    if result.get_field("value")? is .Some(value) {
-        if value.kind()? is .Null { return .None }
-        return (try std.bytes.to_str(value.raw()?)).ok()
     }
     .None
 }
@@ -132,7 +136,7 @@ priv fn find(mut p: Player, mut b: relive.cdp.Browser, selector: str) -> Point
     let began = std.sys.Clock.now()
     p.hurry = false
     while std.sys.Clock.now() - began < FIND_LIMIT {
-        if evaluate(p, mut b, "$FIND(${std.json.encode(selector)})")? is .Some(found) {
+        if evaluate(mut p, mut b, "$FIND(${std.json.encode(selector)})")? is .Some(found) {
             let point = std.json.Cursor.new(std.bytes.of_str(found))
             p.hurry = false
             return Point { x: point.f64_or("x", 0.0)?, y: point.f64_or("y", 0.0)? }
@@ -163,7 +167,7 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     wait_for_turn(mut p, mut b, step.at_ms)?
     if p.typing_in != "" && (step.kind != "input" || step.selector != p.typing_in) {
-        evaluate(p, mut b, "$DONE_TYPING(${std.json.encode(p.typing_in)})")?
+        evaluate(mut p, mut b, "$DONE_TYPING(${std.json.encode(p.typing_in)})")?
         p.typing_in = ""
     }
     let point = find(mut p, mut b, step.selector)?
@@ -173,10 +177,10 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
         "click" => click(p, mut b, point)?,
         "input" | "select" => {
             if step.kind == "input" { p.typing_in = step.selector.clone() }
-            evaluate(p, mut b, "$FILL($selector,${std.json.encode(step.value)})")?
+            evaluate(mut p, mut b, "$FILL($selector,${std.json.encode(step.value)})")?
         }
         "enter" => {
-            evaluate(p, mut b, "$FOCUS($selector)")?
+            evaluate(mut p, mut b, "$FOCUS($selector)")?
             press_enter(p, mut b)?
         }
         other => fail relive.cdp.Error { message: "this file has an unknown step '$other'" },

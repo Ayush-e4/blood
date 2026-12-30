@@ -13,6 +13,9 @@ pub linear struct Browser {
     priv rx: std.bytes.Bytes
     priv last_id: u64
     priv events: Vec<Message>
+    /// The command whose reply `next_event` keeps for `take_reply`, or 0.
+    priv awaited: u64
+    priv reply: Option<Message>
 }
 
 /// Starts Chrome with its own `profile` folder, apart from the user's normal Chrome.
@@ -31,7 +34,7 @@ pub fn Browser.launch(chrome: str, profile: str, headless: bool) -> Browser
     let child = std.sys.spawn_io(command, options) catch {
         std.sys.IoError { .. } => fail Error { message: "could not start Chrome at '$chrome'" }
     }
-    Browser { child, rx: std.bytes.Bytes.new(), last_id: 0, events: [] }
+    Browser { child, rx: std.bytes.Bytes.new(), last_id: 0, events: [], awaited: 0, reply: .None }
 }
 
 /// Waits up to `wait` nanoseconds for the next message, or returns `None`.
@@ -102,8 +105,26 @@ pub fn Browser.next_event(mut b: Browser, wait: u64) -> Option<Message>
         let left = if now < deadline { deadline - now } else { 0 }
         let .Some(message) = read_message(mut b, left)? else { return .None }
         if message.id == 0 { return .Some(message.clone()) }
+        if message.id == b.awaited {
+            b.reply = .Some(message.clone())
+            return .None
+        }
     }
     .None
+}
+
+/// Sends a command whose reply is collected later with `take_reply`. Chrome does not answer while
+/// a page is on its way, so whoever serves that page must not wait with `call`.
+pub fn Browser.ask(mut b: Browser, session: str, method: str, params: str) fails { Error } {
+    b.reply = .None
+    b.awaited = b.send(session, method, params)?
+}
+
+/// The reply to the last `ask`, once `next_event` has come across it.
+pub fn Browser.take_reply(mut b: Browser) -> Option<Message> {
+    let reply = b.reply.clone()
+    b.reply = .None
+    reply
 }
 
 /// Connects to the open tab and returns its session.

@@ -25,11 +25,19 @@ priv fn record_bug(name: str, actions: Vec<str>, pause_ms: u64, profile: str, fi
     defer browser.close()
     let session = browser.attach()?
     let recorder = relive.record.Recorder.start(mut browser, session, shop.url())?
+    // Chrome answers nothing while a page is on its way, so let that arrive first.
+    while recorder.recording.responses.is_empty() { settle(mut recorder, mut browser, 20)? }
+    let ready = "{\"expression\":\"document.readyState + location.protocol\"}"
+    while !browser.call(session, "Runtime.evaluate", ready)?.contains("completehttp:") {
+        settle(mut recorder, mut browser, 20)?
+    }
     for script in actions {
         settle(mut recorder, mut browser, pause_ms)?
         browser.send(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(script)}}")?
     }
     settle(mut recorder, mut browser, 1700)?
+    // Fails here, and not in the replay, when the page missed an action.
+    assert recorder.recording.steps.len() == actions.len()
     recorder.recording.save(file)?
 }
 
@@ -113,5 +121,23 @@ test "a click still comes before the data has loaded" {
 test "waits for an error that comes late" {
     provide { std.sys.Host } {
         assert search_bug(["edit.click()"], 150)?.contains("Same bug again: Error: The edit lock ran out")
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a page that arrives late does not block the replay" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        record_bug("cart", coupon_bug(), 150, folder.join("profile")?, file)?
+        let r = relive.recording.load(file)?
+        for i in 0..r.steps.len() { r.steps[i].at_ms = 0 }
+        // Later than relive waits for a slow page to catch up.
+        r.responses[0].at_ms = 4_000
+        r.save(file)?
+        let began = std.sys.Clock.now()
+        assert try_run(["replay", file, "--headless"])?.text.contains("Same bug again")
+        assert std.sys.Clock.now() - began < 15_000_000_000
     }
 }
