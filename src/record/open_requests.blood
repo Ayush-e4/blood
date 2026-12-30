@@ -1,0 +1,71 @@
+/// Keeps track of requests, to notice the ones that never got a reply.
+namespace relive.record
+
+pub struct OpenRequest {
+    priv id: str
+    priv method: str
+    priv url: str
+    priv post_data: str
+    /// Where its reply is in the recording, once there is one.
+    priv saved: Option<u64>
+}
+
+/// Reads Chrome's `Network.requestWillBeSent`, `loadingFinished` and `loadingFailed`.
+pub fn note_request(mut r: relive.recording.Recording, mut open: Vec<OpenRequest>, method: str, params: str,
+    now_ms: u64) fails { std.json.Bad } {
+    let event = std.json.Cursor.new(std.bytes.of_str(params))
+    let id = event.str_or("requestId", "")?
+    let known = take(mut open, id)
+    if method == "Network.requestWillBeSent" {
+        let request = event.field("request")?
+        let url = request.str_or("url", "")?
+        // Others, such as data: addresses, never reach a server.
+        if !url.starts_with("http") { return }
+        open.push(OpenRequest {
+            id, url, method: request.str_or("method", "GET")?,
+            post_data: request.str_or("postData", "")?, saved: .None,
+        })
+    } else if method == "Network.loadingFailed" && event.bool_or("canceled", false)? {
+        if known is .Some(request) { add_unanswered(mut r, request, now_ms) }
+    }
+}
+
+/// Notes that the newest reply in the recording belongs to the request Chrome calls `id`.
+pub fn note_saved(r: relive.recording.Recording, mut open: Vec<OpenRequest>, id: str) {
+    for i in 0..open.len() {
+        if open[i].id == id { open[i].saved = .Some(r.responses.len() - 1) }
+    }
+}
+
+/// Adds the requests that were still waiting when the recording ended.
+pub fn note_end(mut r: relive.recording.Recording, mut open: Vec<OpenRequest>, now_ms: u64) {
+    for request in open {
+        if request.saved is .None { add_unanswered(mut r, request, now_ms) }
+    }
+    open.truncate(0)
+}
+
+priv fn take(mut open: Vec<OpenRequest>, id: str) -> Option<OpenRequest> {
+    for i in 0..open.len() {
+        if open[i].id == id { return (try open.remove(i)).ok() }
+    }
+    .None
+}
+
+priv fn add_unanswered(mut r: relive.recording.Recording, request: OpenRequest, now_ms: u64) {
+    if request.saved is .Some(i) {
+        // Cancelled while its body was on the way, so there was nothing to save. Redirects and live
+        // streams have no saved body either, but the page did get those.
+        let reply = r.responses[i]
+        let redirect = reply.status >= 300 && reply.status < 400
+        if reply.body_base64.is_empty() && !redirect && !is_stream(reply.headers) {
+            r.responses[i].unanswered = true
+        }
+        return
+    }
+    r.responses.push(relive.recording.Response {
+        method: request.method.clone(), url: request.url.clone(), post_data: request.post_data.clone(),
+        failed: false, status: 0, headers: [], body_base64: "", at_ms: now_ms,
+        after_step: r.steps.len(), unanswered: true,
+    })
+}

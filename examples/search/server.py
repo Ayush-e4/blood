@@ -28,6 +28,8 @@ class Search(http.server.BaseHTTPRequestHandler):
         elif url.path == "/api/job":
             Search.polls += 1
             answer = {"steps": ["done"] * Search.polls if Search.polls < 3 else None}
+        elif url.path == "/api/report":
+            time.sleep(1.2)
         self.reply("application/json", json.dumps(answer).encode())
 
     def reply(self, kind, body):
