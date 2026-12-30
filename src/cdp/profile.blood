@@ -1,0 +1,18 @@
+/// Throwaway Chrome profiles, so the user's own Chrome is never touched.
+namespace relive.cdp
+
+/// Creates an empty profile folder that only the current user can read.
+pub fn make_profile() -> str
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { Error } {
+    let name = "relive-${std.sys.Process.pid()}-${std.sys.Clock.now()}"
+    let path = std.path.join(std.sys.temp_dir(), name)
+    std.sys.Fs.create_dir_mode(path, 0o700) catch {
+        std.sys.IoError { .. } => fail Error { message: "could not create a folder at '$path'" }
+    }
+    path
+}
+
+/// Deletes a folder made by `make_profile`. A leftover folder is harmless, so failure is ignored.
+pub fn remove_profile(path: str) needs { std.sys.Fs } {
+    let _ = try std.sys.Fs.remove_tree(path)
+}

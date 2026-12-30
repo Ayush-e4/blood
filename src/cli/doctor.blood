@@ -1,0 +1,17 @@
+/// `relive doctor`: checks that Chrome is installed and can be controlled.
+namespace relive.cli
+
+pub fn doctor()
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+    fails { relive.cdp.Error, std.sys.IoError } {
+    let chrome = relive.cdp.find_chrome()?
+    let profile = relive.cdp.make_profile()?
+    defer relive.cdp.remove_profile(profile)
+    let browser = relive.cdp.Browser.launch(chrome, profile, true)?
+    defer browser.close()
+    let session = browser.attach()?
+    browser.call(session, "Page.enable", "{}")?
+    let version = browser.call("", "Browser.getVersion", "{}")?
+    let product = std.json.Cursor.new(std.bytes.of_str(version)).str_or("product", "Chrome") ?? "Chrome"
+    std.sys.Stdio.write_out("ok: $product works with relive\n")?
+}

@@ -1,21 +1,45 @@
 namespace relive.cli
 
-test "prints the version" {
+/// What a command printed, and the exit code it returned.
+priv struct Outcome { code: u8, text: str }
+
+/// Runs a command with real files and processes but captured output.
+priv fn try_run(args: Vec<str>) -> Outcome
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
+    fails { relive.cdp.Error, std.Malformed, std.sys.IoError } {
     provide { std.sys.Stdio.Capture } {
-        assert run(["--version"])? == 0
-        assert std.sys.Stdio.Capture.stdout_text()? == "relive $VERSION\n"
+        let code = run(args)?
+        Outcome { code, text: std.sys.Stdio.Capture.stdout_text()? }
+    }
+}
+
+test "prints the version" {
+    provide { std.sys.Host } {
+        let outcome = try_run(["--version"])?
+        assert outcome.code == 0
+        assert outcome.text == "relive $VERSION\n"
     }
 }
 
 test "no arguments prints help" {
-    provide { std.sys.Stdio.Capture } {
-        assert run([])? == 0
-        assert std.sys.Stdio.Capture.stdout_text()?.contains("usage:")
+    provide { std.sys.Host } {
+        let outcome = try_run([])?
+        assert outcome.code == 0
+        assert outcome.text.contains("usage:")
     }
 }
 
 test "an unknown command exits with 2" {
-    provide { std.sys.Stdio.Capture } {
-        assert run(["nope"])? == 2
+    provide { std.sys.Host } {
+        assert try_run(["nope"])?.code == 2
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "doctor reports the Chrome it found" {
+    provide { std.sys.Host } {
+        let outcome = try_run(["doctor"])?
+        assert outcome.code == 0
+        assert outcome.text.contains("works with relive")
     }
 }

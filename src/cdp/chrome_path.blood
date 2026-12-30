@@ -1,0 +1,28 @@
+/// Finds the Chrome program to run.
+namespace relive.cdp
+
+/// Set this variable to use a Chrome in an unusual place.
+pub const CHROME_VARIABLE: str = "RELIVE_CHROME"
+
+priv fn known_places() -> Vec<str> {
+    [
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        "/usr/bin/google-chrome",
+        "/usr/bin/google-chrome-stable",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+    ]
+}
+
+/// Returns the path of an installed Chrome.
+pub fn find_chrome() -> str needs { std.sys.Env, std.sys.Fs } fails { Error } {
+    if std.sys.Env.var_non_empty(CHROME_VARIABLE) is .Some(path) {
+        if std.sys.Fs.exists(path) ?? false { return path.clone() }
+        fail Error { message: "$CHROME_VARIABLE points to '$path', which does not exist" }
+    }
+    for path in known_places() {
+        if std.sys.Fs.exists(path) ?? false { return path.clone() }
+    }
+    fail Error { message: "could not find Google Chrome; set $CHROME_VARIABLE to its path" }
+}
