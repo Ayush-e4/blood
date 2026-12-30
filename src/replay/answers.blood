@@ -1,0 +1,72 @@
+/// Picks the saved reply for each request, so the real server is never contacted.
+namespace relive.replay
+
+pub struct Answers {
+    priv responses: Vec<relive.recording.Response>
+    priv used: Vec<bool>
+    /// Requests that had no saved reply, as `METHOD URL`.
+    pub missing: Vec<str>
+}
+
+pub fn Answers.new(move responses: Vec<relive.recording.Response>) -> Answers {
+    let used = Vec.filled(responses.len(), false)
+    Answers { responses, used, missing: [] }
+}
+
+/// The index of the reply for a request. Repeated requests get their replies in the
+/// recorded order; once those run out, the last one is repeated.
+pub fn Answers.pick(mut a: Answers, method: str, url: str, post_data: str) -> Option<u64> {
+    let last: Option<u64> = .None
+    for i in 0..a.responses.len() {
+        let r = a.responses[i]
+        if r.method == method && r.url == url && r.post_data == post_data {
+            last = .Some(i)
+            if !a.used[i] { break }
+        }
+    }
+    if last is .Some(i) {
+        a.used[i] = true
+    } else {
+        a.missing.push("$method $url")
+    }
+    last
+}
+
+/// The body was saved unpacked, so headers that describe the original packing are dropped.
+priv fn is_packing(name: str) -> bool {
+    for dropped in ["content-encoding", "content-length", "transfer-encoding"] {
+        if std.text.eq_ignore_ascii_case(name, dropped) { return true }
+    }
+    false
+}
+
+@derive(std.Json)
+priv struct Fulfill {
+    requestId: str
+    responseCode: u64
+    responseHeaders: Vec<relive.recording.Header>
+    body: str
+}
+
+/// Answers one `Fetch.requestPaused` event.
+pub fn answer(mut b: relive.cdp.Browser, session: str, mut answers: Answers, params: str)
+    fails { relive.cdp.Error, std.json.Bad } {
+    let event = std.json.Cursor.new(std.bytes.of_str(params))
+    let id = event.field("requestId")?.as_str()?
+    let request = event.field("request")?
+    let picked = answers.pick(
+        request.str_or("method", "GET")?, request.str_or("url", "")?, request.str_or("postData", "")?)
+    if picked is .Some(i) {
+        let saved = answers.responses[i]
+        if !saved.failed {
+            let fulfill = Fulfill {
+                requestId: id, responseCode: saved.status, body: saved.body_base64.clone(),
+                responseHeaders: [h.clone() for h in saved.headers if !is_packing(h.name)],
+            }
+            b.send(session, "Fetch.fulfillRequest", std.json.encode(fulfill))?
+            return
+        }
+    }
+    let refuse = "{\"requestId\":${std.json.encode(id)},\"errorReason\":\"ConnectionRefused\"}"
+    let _ = b.send(session, "Fetch.failRequest", refuse)?
+}

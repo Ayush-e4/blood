@@ -10,6 +10,14 @@ pub fn main() -> u8
             std.sys.Stdio.eprintln("relive: $message")
             1
         }
+        relive.recording.Unreadable { message } => {
+            std.sys.Stdio.eprintln("relive: $message")
+            1
+        }
+        std.json.Bad { .. } => {
+            std.sys.Stdio.eprintln("relive: Chrome sent an unexpected message")
+            1
+        }
         std.sys.IoError { .. } => 1,
     }
 }

@@ -6,7 +6,9 @@ priv struct Outcome { code: u8, text: str }
 /// Runs a command with real files and processes but captured output.
 priv fn try_run(args: Vec<str>) -> Outcome
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
-    fails { relive.cdp.Error, std.Malformed, std.sys.IoError } {
+    fails {
+        relive.cdp.Error, relive.recording.Unreadable, std.Malformed, std.json.Bad, std.sys.IoError,
+    } {
     provide { std.sys.Stdio.Capture } {
         let code = run(args)?
         Outcome { code, text: std.sys.Stdio.Capture.stdout_text()? }

@@ -1,0 +1,19 @@
+/// Decides whether the recorded bug happened again.
+namespace relive.replay
+
+pub enum Verdict {
+    /// Every recorded error happened again.
+    SameBug { error: str }
+    /// A recorded error did not happen.
+    NotSeen { error: str }
+    /// The recording had no script errors to compare.
+    NothingToCompare
+}
+
+pub fn judge(recorded: Vec<str>, seen: Vec<str>) -> Verdict {
+    if recorded.is_empty() { return .NothingToCompare }
+    for error in recorded {
+        if !seen.contains(error) { return .NotSeen(error.clone()) }
+    }
+    .SameBug(recorded[0].clone())
+}

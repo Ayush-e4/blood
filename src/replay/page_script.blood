@@ -1,0 +1,26 @@
+/// The scripts that find elements and fill in fields during a replay.
+namespace relive.replay
+
+/// Called with a selector. Returns the middle of the element, or null if it is not ready.
+pub const FIND: str = r#"((selector) => {
+  const el = document.querySelector(selector);
+  if (!el || el.disabled) return null;
+  el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+  const box = el.getBoundingClientRect();
+  if (!box.width || !box.height) return null;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+})"#
+
+/// Called with a selector and a value. Fills the field the way typing would.
+pub const FILL: str = r#"((selector, value) => {
+  const el = document.querySelector(selector);
+  el.focus();
+  if (el.isContentEditable) el.textContent = value;
+  else Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, value);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+  return true;
+})"#
+
+/// Called with a selector. Moves the keyboard to the field.
+pub const FOCUS: str = r#"((selector) => { document.querySelector(selector).focus(); return true; })"#
