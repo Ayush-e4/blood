@@ -61,6 +61,8 @@ pub struct Recording {
     pub errors: Vec<str>
     /// Every WebSocket the page opened, in order. Older files have none.
     pub sockets: Vec<Socket> = []
+    /// Decides the random numbers pages get. 0 in older files, which leaves them random.
+    pub seed: u64 = 0
 }
 
 pub fn Recording.new(start_url: str) -> Recording {

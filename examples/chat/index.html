@@ -7,7 +7,6 @@
 <p id="people"></p>
 <script>
 const waiting = new Map();
-let asked = 0;
 const live = new WebSocket("ws://" + location.host + "/live");
 live.binaryType = "arraybuffer";
 live.onmessage = ({ data }) => {
@@ -21,7 +20,7 @@ live.onmessage = ({ data }) => {
   else waiting.get(message.id)(message.people);
 };
 const ask = (room) => {
-  const id = ++asked;
+  const id = crypto.randomUUID();
   waiting.set(id, (list) => { people.textContent = room + ": " + list.join(", "); });
   live.send(JSON.stringify({ id, room }));
 };

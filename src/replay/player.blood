@@ -27,6 +27,10 @@ pub fn Player.start(mut b: relive.cdp.Browser, session: str, recording: relive.r
     b.call(session, "Network.setCacheDisabled", "{\"cacheDisabled\":true}")?
     b.call(session, "Network.setBypassServiceWorker", "{\"bypass\":true}")?
     b.call(session, "Runtime.addBinding", "{\"name\":\"$SOCKET_BINDING\"}")?
+    if recording.seed != 0 {
+        let random = std.json.encode(relive.recording.random_script(recording.seed))
+        b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$random}")?
+    }
     let script = std.json.encode(SOCKET_SCRIPT)
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$script}")?
     b.call(session, "Fetch.enable", "{\"patterns\":[{\"urlPattern\":\"*\"}]}")?

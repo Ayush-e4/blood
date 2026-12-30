@@ -50,7 +50,7 @@ python3 examples/cart/server.py
 
 - Tested on macOS (Apple silicon) and Linux (x86-64), not on Windows
 - Only script errors are compared, so a page that merely looks wrong is not detected
-- The clock, random numbers and the time between steps are not reproduced
+- The clock and the time between steps are not reproduced. Random numbers are
 - Server-sent events, file uploads and extra tabs are not recorded
 
 ## Contributing

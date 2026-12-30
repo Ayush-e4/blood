@@ -6,8 +6,11 @@ One step at a time, in order. A step is finished when its check passes, not befo
   plain HTML app with full page loads.
   *Done when:* all three work, or we know exactly what stops them. Someone has also used the sample
   shop with a visible Chrome window.
-- [ ] **2. Make replays reliable.** Fix what step 1 finds, then control dates, random numbers and
-  timing.
+  *So far:* all three work, 10 replays out of 10 each (React 19 with Vite 8, Next.js 16.5 in
+  development, plain HTML). Next.js needed WebSockets and repeatable random numbers. Still to do:
+  the try with a visible window.
+- [ ] **2. Make replays reliable.** Fix what step 1 finds, then control dates and timing. Random
+  numbers are done, because Next.js needed them.
   *Done when:* each test bug repeats 20 times out of 20.
 - [ ] **3. Make it easy to install.** One command, without needing Blood.
   *Done when:* someone new installs it and replays a file in under 2 minutes.

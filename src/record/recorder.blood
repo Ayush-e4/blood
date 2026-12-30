@@ -2,6 +2,8 @@
 namespace relive.record
 
 priv const SECOND: u64 = 1_000_000_000
+/// Keeps the seed small enough for any JSON reader.
+priv const MAX_SEED: u64 = 9_000_000_000_000_000
 
 pub struct Recorder {
     pub recording: relive.recording.Recording
@@ -19,12 +21,16 @@ pub fn Recorder.start(mut b: relive.cdp.Browser, session: str, url: str) -> Reco
     b.call(session, "Network.setCacheDisabled", "{\"cacheDisabled\":true}")?
     b.call(session, "Network.setBypassServiceWorker", "{\"bypass\":true}")?
     b.call(session, "Runtime.addBinding", "{\"name\":\"$BINDING\"}")?
+    let recording = relive.recording.Recording.new(url)
+    recording.seed = std.sys.Clock.now() % MAX_SEED + 1
+    let random = std.json.encode(relive.recording.random_script(recording.seed))
+    b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$random}")?
     let script = std.json.encode(CAPTURE_SCRIPT)
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$script}")?
     let patterns = "{\"patterns\":[{\"urlPattern\":\"*\",\"requestStage\":\"Response\"}]}"
     b.call(session, "Fetch.enable", patterns)?
     b.send(session, "Page.navigate", "{\"url\":${std.json.encode(url)}}")?
-    Recorder { recording: relive.recording.Recording.new(url), session: session.clone(), socket_ids: [] }
+    Recorder { recording, session: session.clone(), socket_ids: [] }
 }
 
 priv fn read_step(params: str) -> relive.recording.Step fails { std.json.Bad } {
