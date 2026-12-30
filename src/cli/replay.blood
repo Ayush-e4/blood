@@ -13,6 +13,7 @@ priv fn report(recording: relive.recording.Recording, player: relive.replay.Play
         }
         .NotSeen(error) => {
             std.sys.Stdio.write_out("This error did not happen again: $error\n")?
+            for other in player.errors { std.sys.Stdio.write_out("This happened instead: $other\n")? }
             1
         }
         .NothingToCompare => {
