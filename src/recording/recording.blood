@@ -54,6 +54,17 @@ pub struct Socket {
     pub frames: Vec<Frame>
 }
 
+/// A pop-up question (`alert`, `confirm` or `prompt`) and what the user answered.
+@derive(std.Json)
+pub struct Dialog {
+    pub message: str
+    pub accepted: bool
+    /// What was typed into a `prompt`.
+    pub text: str
+    /// When it was answered.
+    pub at_ms: u64
+}
+
 /// All times are milliseconds since the recording started.
 @derive(std.Json)
 pub struct Recording {
@@ -74,6 +85,8 @@ pub struct Recording {
     pub sockets: Vec<Socket>
     /// Decides the random numbers pages get.
     pub seed: u64
+    /// In the order they opened.
+    pub dialogs: Vec<Dialog> = []
 }
 
 pub fn Recording.new(start_url: str) -> Recording {

@@ -13,7 +13,7 @@ One step at a time, in order. A step is finished when its check passes, not befo
   numbers are done, because Next.js needed them.
   *Done when:* each test bug repeats 20 times out of 20.
   *Result:* ten bugs, 20 out of 20 each on macOS. The test suite passed 66 times out of 66 on Linux.
-- [ ] **3. Battle test, round 1.** Fix the first two gaps under Later, then record and replay real
+- [ ] **3. Battle test, round 1.** Fix the first gap under Later, then record and replay real
   bugs in 10 popular open source apps of different kinds. Use bugs that were already fixed: go back
   to the broken version of the app. Compare how the page ends up too, not only its errors. Run other
   people's code on GitHub's machines, not on our own.
@@ -31,7 +31,6 @@ One step at a time, in order. A step is finished when its check passes, not befo
 Not now, unless a step above proves one of these blocks normal apps.
 
 - Server-sent events (WebSockets moved up: Next.js needs them to load in development)
-- Pop-up questions (`alert`, `confirm`, `prompt`): the answer is not recorded, so the replay stops there
 - Requests the page cancels itself: the replay refuses them instead of letting the page cancel
 - Extra tabs and file uploads
 - Windows

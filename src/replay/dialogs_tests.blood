@@ -1,0 +1,30 @@
+namespace relive.replay
+
+priv fn answered(d: Option<relive.recording.Dialog>) -> str {
+    match d {
+        .Some(a) => "${a.accepted} ${a.text}",
+        .None => "nothing",
+    }
+}
+
+test "answers wait for their moment and keep their order" {
+    let d = Dialogs.new([
+        relive.recording.Dialog { message: "Sure?", accepted: true, text: "", at_ms: 100 },
+        relive.recording.Dialog { message: "Name?", accepted: true, text: "Ada", at_ms: 200 },
+    ])
+    assert answered(d.take_due(500)) == "nothing"
+    d.opened("{\"type\":\"confirm\"}")?
+    assert answered(d.take_due(99)) == "nothing"
+    assert answered(d.take_due(100)) == "true "
+    assert answered(d.take_due(500)) == "nothing"
+    d.opened("{\"type\":\"prompt\"}")?
+    assert answered(d.take_due(500)) == "true Ada"
+}
+
+test "an unknown question is cancelled, but the page may be left" {
+    let d = Dialogs.new([])
+    d.opened("{\"type\":\"confirm\"}")?
+    assert answered(d.take_due(0)) == "false "
+    d.opened("{\"type\":\"beforeunload\"}")?
+    assert answered(d.take_due(0)) == "true "
+}

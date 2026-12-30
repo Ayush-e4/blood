@@ -8,7 +8,9 @@ test "lists steps, replies and errors" {
         method: "GET", url: "http://localhost:3000/", post_data: "", failed: false,
         status: 200, headers: [], body_base64: "", at_ms: 1, after_step: 0,
     })
+    r.dialogs.push(relive.recording.Dialog { message: "Sure?", accepted: true, text: "", at_ms: 3 })
     let text = summary(r)
+    assert text.contains("Pop-ups:\n  accepted \"Sure?\"\n")
     assert text.contains("1. click #buy\n")
     assert text.contains("2. type \"OLD\" in #code\n")
     assert text.contains("200 GET http://localhost:3000/\n")

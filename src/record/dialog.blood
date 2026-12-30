@@ -1,0 +1,19 @@
+/// Copies the user's answers to pop-up questions into the recording.
+namespace relive.record
+
+/// Reads `Page.javascriptDialogOpening` and `Page.javascriptDialogClosed`.
+pub fn note_dialog(mut r: relive.recording.Recording, method: str, params: str, now_ms: u64)
+    fails { std.json.Bad } {
+    let event = std.json.Cursor.new(std.bytes.of_str(params))
+    if method == "Page.javascriptDialogOpening" {
+        r.dialogs.push(relive.recording.Dialog {
+            message: event.str_or("message", "")?, accepted: false, text: "", at_ms: now_ms,
+        })
+        return
+    }
+    let count = r.dialogs.len()
+    if count == 0 { return }
+    r.dialogs[count - 1].accepted = event.bool_or("result", false)?
+    r.dialogs[count - 1].text = event.str_or("userInput", "")?
+    r.dialogs[count - 1].at_ms = now_ms
+}

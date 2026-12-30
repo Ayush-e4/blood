@@ -21,6 +21,11 @@ pub fn summary(r: relive.recording.Recording) -> str {
         let status = if reply.failed { "failed" } else { "${reply.status}" }
         out.push("  $status ${reply.method} ${reply.url}\n")
     }
+    if !r.dialogs.is_empty() { out.push("\nPop-ups:\n") }
+    for dialog in r.dialogs {
+        let answer = if dialog.accepted { "accepted" } else { "cancelled" }
+        out.push("  $answer ${std.json.encode(dialog.message)}\n")
+    }
     out.push("\nErrors:\n")
     if r.errors.is_empty() { out.push("  none\n") }
     for error in r.errors { out.push("  $error\n") }

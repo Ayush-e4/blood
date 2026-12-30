@@ -78,6 +78,9 @@ pub fn Recorder.handle(mut r: Recorder, mut b: relive.cdp.Browser, event: relive
         "Network.webSocketCreated" | "Network.webSocketFrameReceived" | "Network.webSocketFrameSent" => {
             note_socket(mut r.recording, mut r.socket_ids, event.method, event.body, r.now_ms())?
         }
+        "Page.javascriptDialogOpening" | "Page.javascriptDialogClosed" => {
+            note_dialog(mut r.recording, event.method, event.body, r.now_ms())?
+        }
         "Runtime.exceptionThrown" => {
             r.recording.errors.push(exception_line(event.body)?)
             r.recording.last_error_ms = r.now_ms()
