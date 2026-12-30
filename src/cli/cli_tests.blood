@@ -1,0 +1,21 @@
+namespace relive.cli
+
+test "prints the version" {
+    provide { std.sys.Stdio.Capture } {
+        assert run(["--version"])? == 0
+        assert std.sys.Stdio.Capture.stdout_text()? == "relive $VERSION\n"
+    }
+}
+
+test "no arguments prints help" {
+    provide { std.sys.Stdio.Capture } {
+        assert run([])? == 0
+        assert std.sys.Stdio.Capture.stdout_text()?.contains("usage:")
+    }
+}
+
+test "an unknown command exits with 2" {
+    provide { std.sys.Stdio.Capture } {
+        assert run(["nope"])? == 2
+    }
+}
