@@ -4,6 +4,7 @@ Records a bug in a local web app and replays it in a fresh Chrome. Written in Bl
 
 ## Rules
 
+- `ROADMAP.md` sets the order of work. Read it first, and do only the current step.
 - No file over 300 lines. `scripts/check-lines.sh` enforces it; split files by job.
   Only `LICENSE` and `package.lock` are exempt.
 - Never commit to `main`. Branch, open a pull request, wait for CI, then merge.
