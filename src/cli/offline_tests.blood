@@ -19,3 +19,32 @@ test "the page is online if it was online when recorded" {
         assert outcome.code == DIFFERENT
     }
 }
+
+priv fn text_reply(url: str, kind: str, text: str) -> relive.recording.Response {
+    relive.recording.Response {
+        method: "GET", url: url.clone(), post_data: "", failed: false, status: 200,
+        headers: [relive.recording.Header { name: "Content-Type", value: kind.clone() }],
+        body_base64: std.enc.base64_str(std.bytes.of_str(text), .Standard), at_ms: 0, after_step: 0,
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "not even a shared worker reaches a server that is still on" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        let shop = relive.sample.Sample.open("search")?
+        defer shop.close()
+        let saved = relive.recording.Recording.new(shop.url())
+        saved.responses = [
+            text_reply(shop.url(), "text/html",
+                "<script>new SharedWorker('ask.js').port.onmessage = ({ data }) => { throw new Error(data); };</script>"),
+            text_reply("${shop.url()}ask.js", "text/javascript",
+                "onconnect = ({ ports: [page] }) => fetch('/api/total').then(() => page.postMessage('Reached'), () => page.postMessage('Nobody there'));"),
+        ]
+        saved.errors = ["Error: Nobody there"]
+        saved.save(file)?
+        assert try_run(["replay", file, "--headless"])?.text.contains("Same bug again: Error: Nobody there")
+    }
+}
