@@ -76,7 +76,7 @@ python3 examples/cart/server.py
 - Dragging, clicks with the middle mouse button and moving the mouse over something are not repeated, so
   menus that only open under the mouse are not found
 - Frames that show another site are not recorded, and reach no server in a replay. In other frames,
-  random numbers and WebSockets are not repeated
+  WebSockets are not repeated, nor are random numbers if the frame is sandboxed
 - WebSockets of workers and requests of shared workers are not repeated
 - Server-sent events, file uploads and extra tabs are not recorded
 - Service workers are not installed, so bugs in offline modes and push messages cannot be recorded

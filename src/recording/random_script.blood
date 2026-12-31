@@ -1,26 +1,40 @@
 /// Makes a page's random numbers repeatable, so a replay sends the same ids as the recording.
 namespace relive.recording
 
-/// Each function has its own sequence, so an extra call to one does not shift the others. The
+/// How many numbers each function gives by place before it goes back to one shared sequence. Finding the
+/// place takes a few microseconds, which a game that draws millions of numbers would feel.
+priv const BY_PLACE: u64 = 10_000
+
+/// Each place in the app's code that asks has its own sequence, so an extra call elsewhere does not
+/// shift the others. Places that look the same share one, so they never get equal numbers. The
 /// sequences also differ between page loads, or an app would create the same ids twice.
 priv const RANDOM_TEMPLATE: str = r#"(() => {
-  if (window.top !== window) return;
-  let load = 0;
+  // Each frame counts its own loads. The page itself has no mark.
+  let frame = "", load = 0;
+  for (let w = window; w !== w.parent; w = w.parent) {
+    let i = 0;
+    while (i < w.parent.length && w.parent[i] !== w) i++;
+    frame += "." + i;
+  }
   try {
-    load = Number(sessionStorage.getItem("__relive_load") ?? 0) + 1;
-    sessionStorage.setItem("__relive_load", load);
-  } catch {}
-  const sequence = (name) => {
-    let h = 2166136261;
+    load = Number(sessionStorage.getItem("__relive_load" + frame) ?? 0) + 1;
+    sessionStorage.setItem("__relive_load" + frame, load);
+  } catch {
+    if (frame) return;
+  }
+  const opened = [load + frame, history.length, location.href].join("|");
+  const sequence = (name, place) => {
+    const text = ["SEED", name, opened].join("|") + place;
+    let h = 2166136261, d = 1;
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+    // A second mix, as thousands of places could meet by chance in the first.
+    for (let i = 0; i < place.length; i++) d = Math.imul(d ^ place.charCodeAt(i), 2654435761);
     const next = () => {
       h = Math.imul(h ^ (h >>> 16), 2246822507);
       h = Math.imul(h ^ (h >>> 13), 3266489909);
       return (h ^= h >>> 16) >>> 0;
     };
-    for (const c of ["SEED", name, load, history.length, location.href].join("|")) {
-      h = Math.imul(h ^ c.charCodeAt(0), 16777619);
-    }
-    let [a, b, c, d] = [next(), next(), next(), 1];
+    let [a, b, c] = [next(), next(), next()];
     const step = () => {
       const t = (a + b + d++) | 0;
       a = b ^ (b >>> 9);
@@ -31,23 +45,78 @@ priv const RANDOM_TEMPLATE: str = r#"(() => {
     for (let i = 0; i < 12; i++) step();
     return step;
   };
-  const number = sequence("random"), bytes = sequence("bytes"), uuid = sequence("uuid");
-  Math.random = () => ((number() >>> 5) * 67108864 + (number() >>> 6)) / 9007199254740992;
+
+  // The place is the position in the script of the caller, its caller and the one before that, as many
+  // apps draw all their ids in one helper. Addresses are left out, because they may contain the time.
+  // Further callers without a name are left out too: they are Chrome or relive, and a replay does what
+  // the user did in another way.
+  const Real = Error, capture = Error.captureStackTrace;
+  const { defineProperty, deleteProperty, getOwnPropertyDescriptor, isExtensible } = Reflect;
+  let place = "";
+  const note = (_, sites) => {
+    for (let i = 0; i < sites.length; i++) {
+      const site = sites[i];
+      const known = i === 0 || site.isEval() || site.getScriptNameOrSourceURL();
+      if (!known || site.isAsync()) continue;
+      place += "|" + site.getPosition();
+    }
+  };
+  const free = (old) => old ? old.configurable && "value" in old : isExtensible(Real);
+  const set = (name, value) =>
+    defineProperty(Real, name, { value, writable: true, enumerable: true, configurable: true });
+  const restore = (name, old) => old ? defineProperty(Real, name, old) : deleteProperty(Real, name);
+  // The app may have its own settings for stacks. They are put aside for a moment, never run.
+  const find_place = (asked) => {
+    place = "";
+    const limit = getOwnPropertyDescriptor(Real, "stackTraceLimit");
+    const prepare = getOwnPropertyDescriptor(Real, "prepareStackTrace");
+    if (!free(limit) || !free(prepare)) return place;
+    try {
+      set("stackTraceLimit", 3);
+      set("prepareStackTrace", note);
+      const it = {};
+      capture(it, asked);
+      it.stack;
+    } finally {
+      restore("stackTraceLimit", limit);
+      restore("prepareStackTrace", prepare);
+    }
+    return place;
+  };
+  const sequences = (name) => {
+    const all = { __proto__: null };
+    let left = BY_PLACE;
+    return (asked) => {
+      const at = left > 0 ? (left--, find_place(asked)) : "";
+      return all[at] ??= sequence(name, at);
+    };
+  };
+
+  const numbers = sequences("random"), bytes = sequences("bytes"), uuids = sequences("uuid");
+  const random = Math.random = () => {
+    const next = numbers(random);
+    return ((next() >>> 5) * 67108864 + (next() >>> 6)) / 9007199254740992;
+  };
   const real = Crypto.prototype.getRandomValues;
-  Crypto.prototype.getRandomValues = function (array) {
+  const values = Crypto.prototype.getRandomValues = function (array) {
     real.call(this, array);
-    const view = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
-    for (let i = 0; i < view.length; i++) view[i] = bytes() >>> 24;
+    const next = bytes(values), view = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+    for (let i = 0; i < view.length; i++) view[i] = next() >>> 24;
     return array;
   };
   if (!Crypto.prototype.randomUUID) return;
-  Crypto.prototype.randomUUID = () => {
-    const hex = Array.from({ length: 4 }, () => uuid().toString(16).padStart(8, "0")).join("");
+  const uuid = Crypto.prototype.randomUUID = () => {
+    const next = uuids(uuid);
+    const hex = Array.from({ length: 4 }, () => next().toString(16).padStart(8, "0")).join("");
     const variant = "89ab"[parseInt(hex[16], 16) & 3];
     return [hex.slice(0, 8), hex.slice(8, 12), "4" + hex.slice(13, 16), variant + hex.slice(17, 20),
       hex.slice(20)].join("-");
   };
 })()"#
 
-/// The script to run in every page before the app's own code.
-pub fn random_script(seed: u64) -> str { RANDOM_TEMPLATE.replace("SEED", "$seed") }
+/// The script to run in every page before the app's own code. Without `by_place`, each function has one
+/// sequence for the whole page, as in recordings of older versions.
+pub fn random_script(seed: u64, by_place: bool) -> str {
+    let count = if by_place { BY_PLACE } else { 0 }
+    RANDOM_TEMPLATE.replace("SEED", "$seed").replace("BY_PLACE", "$count")
+}
