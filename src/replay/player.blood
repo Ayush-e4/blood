@@ -34,6 +34,8 @@ pub struct Player {
     /// The field being typed in, or empty. Only for older files, which do not say when that was over.
     priv typing_in: str
     priv exact_fields: bool
+    /// How often the page or a frame has gone elsewhere.
+    priv arrivals: u64
 }
 
 /// Opens the recorded page.
@@ -68,7 +70,7 @@ pub fn Player.start(mut b: relive.cdp.Browser, session: str, recording: relive.r
     let started = std.sys.Clock.now()
     b.send(session, "Page.navigate", "{\"url\":${std.json.encode(recording.start_url)}}")?
     Player {
-        session: session.clone(), errors: [], errors_before: 0, page: [], started, lag_ms: 0, active_at: started, hurry: false, typing_in: "", exact_fields: recording.exact_fields, answer: .None,
+        session: session.clone(), errors: [], errors_before: 0, page: [], started, lag_ms: 0, active_at: started, hurry: false, typing_in: "", exact_fields: recording.exact_fields, answer: .None, arrivals: 0,
         answers: Answers.new(recording.responses.clone(), std.num.max(recording.started_wall_ms, 0).to_u64()),
         sockets: Sockets.new(recording.sockets.clone()),
         dialogs: Dialogs.new(recording.dialogs.clone()),
@@ -95,7 +97,11 @@ priv fn handle(mut p: Player, mut b: relive.cdp.Browser, event: relive.cdp.Messa
     match event.method {
         "Fetch.requestPaused" => p.answers.ask(mut b, p.session, event.body)?,
         "Network.loadingFinished" | "Network.loadingFailed" => p.answers.arrived(event.body)?,
-        "Page.frameNavigated" => p.answers.navigated(event.body)?,
+        "Page.frameNavigated" => {
+            p.arrivals += 1
+            p.answers.navigated(event.body)?
+        }
+        "Page.navigatedWithinDocument" => { p.arrivals += 1 }
         "Runtime.bindingCalled" => hear_socket(mut b, p.session, mut p.sockets, event.body)?,
         "Page.javascriptDialogOpening" => p.dialogs.opened(event.body)?,
         "Runtime.exceptionThrown" => p.errors.push(relive.record.exception_line(event.body)?),
@@ -152,25 +158,30 @@ priv fn wait_for_turn(mut p: Player, mut b: relive.cdp.Browser, at_ms: u64)
     p.answers.arriving = []
 }
 
-/// Runs a script and returns the raw JSON of its value. `None` if the page was not ready.
-/// The page is served meanwhile, because Chrome does not answer until an opening page arrives.
-priv fn evaluate(mut p: Player, mut b: relive.cdp.Browser, script: str) -> Option<str>
+/// Asks Chrome something and returns the raw JSON of the answer. `None` if there was none in time. The
+/// page is served meanwhile, because Chrome may not answer until an opening page arrives.
+pub fn Player.ask(mut p: Player, mut b: relive.cdp.Browser, method: str, params: str) -> Option<str>
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
-    let params = "{\"returnByValue\":true,\"awaitPromise\":true,\"expression\":${std.json.encode(relive.recording.own(script))}}"
-    let id = b.ask(p.session, "Runtime.evaluate", params)?
+    let id = b.ask(p.session, method, params)?
     let deadline = std.sys.Clock.now() + ANSWER_LIMIT
     while std.sys.Clock.now() < deadline {
         p.run(mut b, MILLI)?
         if p.answer is .Some(reply) {
-            if reply.id != id { continue }
-            if !reply.error.is_empty() { return .None }
-            let result = std.json.Cursor.new(std.bytes.of_str(reply.body)).field("result")?
-            let .Some(value) = result.get_field("value")? else { return .None }
-            if value.kind()? is .Null { return .None }
-            return (try std.bytes.to_str(value.raw()?)).ok()
+            if reply.id == id { return if reply.error.is_empty() { .Some(reply.body.clone()) } else { .None } }
         }
     }
     .None
+}
+
+/// Runs a script and returns the raw JSON of its value. `None` if the page was not ready.
+priv fn evaluate(mut p: Player, mut b: relive.cdp.Browser, script: str) -> Option<str>
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    let params = "{\"returnByValue\":true,\"awaitPromise\":true,\"expression\":${std.json.encode(relive.recording.own(script))}}"
+    let .Some(reply) = p.ask(mut b, "Runtime.evaluate", params)? else { return .None }
+    let result = std.json.Cursor.new(std.bytes.of_str(reply)).field("result")?
+    let .Some(value) = result.get_field("value")? else { return .None }
+    if value.kind()? is .Null { return .None }
+    (try std.bytes.to_str(value.raw()?)).ok()
 }
 
 /// Notes what the page shows now, if it answers.
