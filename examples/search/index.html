@@ -135,9 +135,10 @@ offline.onclick = async () => {
 more.onclick = async () => {
   out.innerHTML = '<button id="printer" style="position:absolute">Print</button>';
   printer.onclick = () => { throw new Error("Cannot print"); };
-  const next = new MessageChannel();
-  for (const end = performance.now() + 1200; performance.now() < end;) {
-    printer.style.left = Math.random() * 700 + "px";
+  const next = new MessageChannel(), began = performance.now();
+  // It never comes back to the same place, which would look as if it stood still.
+  for (let time = 0; time < 1200; time = performance.now() - began) {
+    printer.style.left = time * 100 + "px";
     await new Promise((resolve) => { next.port1.onmessage = resolve; next.port2.postMessage(0); });
   }
 };
