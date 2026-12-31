@@ -4,7 +4,7 @@
 <style>body{font:16px system-ui;max-width:30rem;margin:3rem auto}button,input{font:inherit;padding:.3rem .7rem}</style>
 <h1>Search</h1>
 <input id="box" placeholder="Search"> <button id="profile">Profile</button>
-<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button> <button id="rename">Rename</button> <button id="report">Report</button> <button id="tour">Tour</button> <button id="refresh">Refresh</button> <button id="greet">Greet</button> <button id="stock">Stock</button> <button id="share">Share</button> <button id="rate">Rate</button> <button id="folder">Folder</button> <button id="save">Save</button> <button id="send">Send</button>
+<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button> <button id="rename">Rename</button> <button id="report">Report</button> <button id="tour">Tour</button> <button id="refresh">Refresh</button> <button id="greet">Greet</button> <button id="stock">Stock</button> <button id="share">Share</button> <button id="rate">Rate</button> <button id="folder">Folder</button> <button id="save">Save</button> <button id="send">Send</button> <button id="backup">Back up</button>
 <p id="out"></p>
 <script>
 const get = async (path) => (await fetch(path)).json();
@@ -97,5 +97,11 @@ send.onclick = () => { out.textContent = navigator.onLine ? "Sent" : "You are of
 // Bug 15: saving fails, and only a pop-up tells why.
 save.onclick = () => {
   try { user.friends.map(String); } catch (error) { alert(error + "\n(not saved)"); }
+};
+// Bug 16: the backup, a binary file with the time in it, is saved, but its name is missing.
+backup.onclick = async () => {
+  const file = new Uint8Array(new Float64Array([Date.now(), performance.now()]).buffer);
+  const saved = await (await fetch("/api/backup", { method: "POST", body: file })).json();
+  out.textContent = "Saved " + saved.name.trim();
 };
 </script>

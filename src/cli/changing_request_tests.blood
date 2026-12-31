@@ -18,3 +18,12 @@ test "forms and addresses with random marks still get their replies" {
         assert text.contains("Same bug again: Error: Rated 1 instead of 5")
     }
 }
+
+@tag("chrome") @timeout(ms: 60000)
+test "a binary file that is different every time still gets its reply" {
+    provide { std.sys.Host } {
+        let text = search_bug(["backup.click()"], 150)?
+        assert !text.contains("no reply for")
+        assert text.contains("Same bug again: TypeError: Cannot read properties of undefined (reading 'trim')")
+    }
+}
