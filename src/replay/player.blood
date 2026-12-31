@@ -195,7 +195,7 @@ priv fn find(mut p: Player, mut b: relive.cdp.Browser, step: relive.recording.St
     while std.sys.Clock.now() - began < FIND_LIMIT {
         if evaluate(mut p, mut b, ready(step, still && !p.hurry))? is .Some(found) {
             p.hurry = false
-            if step.is_typing() { return Point { x: 0.0, y: 0.0 } }
+            if step.is_typing() || step.kind == "press" { return Point { x: 0.0, y: 0.0 } }
             let point = std.json.Cursor.new(std.bytes.of_str(found))
             return Point { x: point.f64_or("x", 0.0)?, y: point.f64_or("y", 0.0)? }
         }
@@ -222,8 +222,9 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
         evaluate(mut p, mut b, idle(if quick { HEAD_START_MS / 2 } else { 500 }))?
     }
     if p.typing_in != "" && (step.kind != "input" || step.selector != p.typing_in) {
-        evaluate(mut p, mut b, "$DONE_TYPING(${element(p.typing_in)})")?
-        p.typing_in = ""
+        let key = if step.kind == "press" && step.selector == p.typing_in { std.json.encode(step.value) } else { "null" }
+        let done = evaluate(mut p, mut b, "$DONE_TYPING(${element(p.typing_in)},$key)")?
+        if done is .None || done == .Some("true") { p.typing_in = "" }
     }
     let point = find(mut p, mut b, step)?
     let target = element(step.selector)
@@ -241,7 +242,7 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
             evaluate(mut p, mut b, "$FOCUS($target)")?
             press_enter(p, mut b)?
         }
-        "key" | "insert" | "paste" | "cut" => type_in_editor(mut p, mut b, step)?,
+        "press" | "key" | "insert" | "paste" | "cut" => type_keys(mut p, mut b, step)?,
         other => fail relive.cdp.Error { message: "this file has an unknown step '$other'" },
     }
     p.run(mut b, REACT)?

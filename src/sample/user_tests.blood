@@ -8,8 +8,10 @@ priv fn key_code(name: str) -> u64 {
         "Enter" => 13,
         "Shift" => 16,
         "Control" => 17,
+        "Escape" => 27,
         "ArrowLeft" => 37,
         "ArrowRight" => 39,
+        "ArrowDown" => 40,
         _ => {
             let code = std.text.ascii_upper_str(name).byte(0).to_u64()
             // The codes of other signs belong to other keys.

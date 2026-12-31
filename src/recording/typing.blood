@@ -33,7 +33,9 @@ pub fn Step.is_typing(s: Step) -> bool {
 }
 
 /// Whether this is a key that does more than write, such as Enter, an arrow or Ctrl+B.
-pub fn Step.is_command(s: Step) -> bool { s.kind == "key" && (s.value == "Enter" || s.key_text() == "") }
+pub fn Step.is_command(s: Step) -> bool {
+    s.kind == "press" || (s.kind == "key" && (s.value == "Enter" || s.key_text() == ""))
+}
 
 /// Whether the key is named after the one character it writes.
 priv fn is_letter(name: str) -> bool { name != "" && std.text.decode_char(name, 0).len == name.len() }
@@ -98,7 +100,7 @@ priv fn describe_typing(steps: [Step]) -> str {
             _ => key_name(step),
         }
         let count = 1
-        while step.kind == "key" && i + count < steps.len() && steps[i + count].kind == "key" && key_name(steps[i + count]) == part { count += 1 }
+        while step.key is .Some(_) && i + count < steps.len() && steps[i + count].key is .Some(_) && key_name(steps[i + count]) == part { count += 1 }
         parts.push(if count > 1 { "$part x$count" } else { part })
         i += count
     }
