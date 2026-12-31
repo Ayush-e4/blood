@@ -107,13 +107,14 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
   let field = null, fieldAt = -1e9;
   on("click", (event) => {
     const hit = hitBy(event), before = label;
-    if (!isElement(hit)) return;
+    // Pages click elements themselves too, and will do so again in a replay.
+    if (!event.isTrusted || !isElement(hit)) return;
     // Enter and the space bar also click buttons, and a label also clicks its field.
-    if (event.isTrusted && event.detail === 0 && byKey) return;
+    if (event.detail === 0 && byKey) return;
     label = hit.closest("label");
     if (before?.control === hit) return;
     // The button that went down in an editor chose a place or some text there, wherever it came up.
-    const editor = event.isTrusted && event.detail > 0 && pressed?.editor?.isConnected ? pressed.editor : null;
+    const editor = event.detail > 0 && pressed?.editor?.isConnected ? pressed.editor : null;
     const caret = editor ? caretOf(editor) : undefined, more = { ...extras(event, event.detail), caret };
     if (event.detail > 0 && isPressed(event)) send("click", pressed.selector, "", more);
     else report("click", caret && !editor.contains(hit) ? editor : clickable(hit), "", more);
