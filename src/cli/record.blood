@@ -8,6 +8,25 @@ pub fn full_url(typed: str) -> str {
     if typed.contains("://") { typed.clone() } else { "http://$typed" }
 }
 
+/// Makes sure that `path` can be written, before anyone puts work into a recording. Tries it with a
+/// new file next to it, as saving does, so a file that is already there stays as it is.
+priv fn check_path(path: str) needs { std.sys.Fs } fails { relive.cdp.Error } {
+    if (try std.sys.Fs.lstat(path)) is .Ok(found) {
+        if found.kind is .Dir { fail relive.cdp.Error { message: "'$path' is a folder; give a file name to record to" } }
+    }
+    let trial = std.sys.AtomicFile.create(path, 0o600) catch {
+        std.sys.IoError { kind, .. } => {
+            let why = match kind {
+                .NotFound | .NotDir => ": its folder does not exist",
+                .Denied | .NotPermitted => ": you may not write there",
+                _ => "",
+            }
+            fail relive.cdp.Error { message: "cannot write '$path'$why" }
+        }
+    }
+    trial.abort()
+}
+
 pub fn record(args: Vec<str>) -> u8
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
     fails { relive.cdp.Error, std.json.Bad, std.sys.IoError } {
@@ -16,6 +35,7 @@ pub fn record(args: Vec<str>) -> u8
         return USAGE_ERROR
     }
     let path = args.get_cloned(2) ?? DEFAULT_FILE
+    check_path(path)?
     let chrome = relive.cdp.find_chrome()?
     let profile = relive.cdp.make_profile()?
     defer relive.cdp.remove_profile(profile)
