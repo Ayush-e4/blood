@@ -34,7 +34,7 @@ priv fn open_page(mut b: relive.cdp.Browser, setup: str) -> str
     needs { std.sys.Clock } fails { relive.cdp.Error } {
     let session = b.attach()?
     let shadow = "const shadow = (host, html, mode = 'open') => { const root = host.attachShadow({ mode }); root.innerHTML = html; return root; }"
-    let script = "window.steps = []; window.__relive_step = (step) => steps.push(JSON.parse(step)); $shadow; $setup; $CAPTURE_SCRIPT"
+    let script = "window.steps = []; window.__relive_step = (step) => steps.push(JSON.parse(step)); $shadow; $setup; ${capture_script()}"
     b.call(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(script)}}")?
     session
 }
