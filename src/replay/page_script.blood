@@ -28,7 +28,8 @@ pub const IN_PAGE: str = r#"((el, { x, y }) => {
 /// element at the recorded place.
 /// With `still`, an element that moves is not ready: pop-ups often jump to their place at first, and
 /// a click would land where they were.
-pub const FIND: str = r#"(async (el, inPage, still, spot) => {
+/// With `stay`, the page is only scrolled if it must be, because the mouse would lose what it is over.
+pub const FIND: str = r#"(async (el, inPage, still, spot, stay) => {
   if (!el || el.disabled) return null;
   const page = el.ownerDocument.defaultView.top, show = () => el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
   const placeAt = (share) => {
@@ -47,7 +48,7 @@ pub const FIND: str = r#"(async (el, inPage, still, spot) => {
     }
     return !!at;
   };
-  show();
+  if (!stay || !reaches(placeAt(spot ?? { x: 0.5, y: 0.5 }))) show();
   // An element larger than the window can be in its middle without showing the place.
   if (spot && !reaches(placeAt(spot))) {
     const around = (at) => at.assignedSlot ?? at.parentElement ?? at.getRootNode().host ?? at.ownerDocument.defaultView.frameElement;
@@ -71,6 +72,9 @@ pub const FIND: str = r#"(async (el, inPage, still, spot) => {
   const now = aim();
   return now && Math.hypot(now.x - before.x, now.y - before.y) < 1 ? now : null;
 })"#
+
+/// Called with an element or null. Whether the user could see it.
+pub const IS_SHOWN: str = r#"((el) => !!el?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || null)"#
 
 /// Called with an element, a value, and all choices for a list where several can be chosen. Changes the
 /// field the way one key press would.

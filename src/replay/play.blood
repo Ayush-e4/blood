@@ -17,25 +17,26 @@ priv fn idle(limit_ms: u64) -> str {
 /// The script that gives the element for `selector`.
 priv fn element(selector: str) -> str { "$LOOK_UP(${std.json.encode(selector)})" }
 
-/// Waits until the step can be done, and tells where to click for it. A target that never holds still
-/// is taken as it is after a while, or at once if the click belongs to the one before.
-priv fn find(mut p: Player, mut b: relive.cdp.Browser, step: relive.recording.Step) -> Point
+/// Waits until the step can be done, and tells where to click for it, or `None` after `limit`. A target
+/// that never holds still is taken as it is after a while, or at once if the click belongs to the one before.
+priv fn find(mut p: Player, mut b: relive.cdp.Browser, step: relive.recording.Step, limit: u64, stay: bool) -> Option<Point>
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     let began = std.sys.Clock.now()
     let still = step.is_click()
     p.hurry = false
-    while std.sys.Clock.now() - began < FIND_LIMIT {
-        if evaluate(mut p, mut b, ready(step, still && !p.hurry))? is .Some(found) {
+    while std.sys.Clock.now() - began < limit {
+        if evaluate(mut p, mut b, ready(step, still && !p.hurry, stay))? is .Some(found) {
             p.hurry = false
-            if step.is_typing() || step.kind == "press" { return Point { x: 0.0, y: 0.0 } }
+            if step.is_typing() || step.kind == "press" { return .Some(Point { x: 0.0, y: 0.0 }) }
             let point = std.json.Cursor.new(std.bytes.of_str(found))
-            return Point { x: point.f64_or("x", 0.0)?, y: point.f64_or("y", 0.0)? }
+            return .Some(Point { x: point.f64_or("x", 0.0)?, y: point.f64_or("y", 0.0)? })
         }
         if step.nth() > 1 { still = false }
         p.hurry = std.sys.Clock.now() - began > HOLD_LIMIT
         p.run(mut b, 2 * TICK)?
     }
-    fail relive.cdp.Error { message: "could not find ${step.selector} on the page" }
+    p.hurry = false
+    .None
 }
 
 priv fn press_enter(p: Player, mut b: relive.cdp.Browser) fails { relive.cdp.Error } {
@@ -49,6 +50,7 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     // An app may count the clicks itself, and only waits a moment for the next one.
     let quick = step.nth() > 1
+    if hover(mut p, mut b, step)? { p.hovering = true }
     wait_for_turn(mut p, mut b, if quick && step.at_ms > HEAD_START_MS { step.at_ms - HEAD_START_MS } else { step.at_ms })?
     if step.is_click() || step.kind == "enter" || step.is_command() {
         evaluate(mut p, mut b, idle(if quick { HEAD_START_MS / 2 } else { 500 }))?
@@ -57,7 +59,13 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
         evaluate(mut p, mut b, "$DONE_TYPING(${element(p.typing_in)})")?
         p.typing_in = ""
     }
-    let point = if step.kind == "change" { Point { x: 0.0, y: 0.0 } } else { find(mut p, mut b, step)? }
+    let point = Point { x: 0.0, y: 0.0 }
+    if step.kind != "change" {
+        let .Some(found) = find(mut p, mut b, step, FIND_LIMIT, p.hovering)? else {
+            fail relive.cdp.Error { message: "could not find ${step.selector} on the page" }
+        }
+        point = found
+    }
     let target = element(step.selector)
     if step.kind == "rightclick" { evaluate(mut p, mut b, "$NO_MENU($target)")? }
     while p.now_ms() < step.at_ms { p.run(mut b, MILLI)? }

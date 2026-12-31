@@ -91,3 +91,23 @@ test "a place is reached inside a scrolled box in a frame" {
         assert log == "\"go 50 4500\""
     }
 }
+
+@tag("chrome") @timeout(ms: 60000)
+test "the page is not scrolled away from under the mouse" {
+    provide { std.sys.Host } {
+        let profile = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move profile)
+        let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile.path(), true)?
+        defer browser.close()
+        let session = browser.attach()?
+        let page = "document.body.innerHTML = '<p id=go style=\"margin:1000px 0 3000px\">Go</p>'; scrollTo(0, 900)"
+        browser.call(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(page)}}")?
+        let step = relive.recording.Step { kind: "click", selector: "#go", value: "", at_ms: 1 }
+        ask_page(mut browser, session, ready(step, true, true))?
+        assert ask_page(mut browser, session, "scrollY")? == "900"
+        // Unless the target is out of sight.
+        ask_page(mut browser, session, "scrollTo(0, 2500)")?
+        ask_page(mut browser, session, ready(step, true, true))?
+        assert ask_page(mut browser, session, "go.getBoundingClientRect().y > 0 && scrollY < 900")? == "true"
+    }
+}

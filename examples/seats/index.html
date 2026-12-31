@@ -1,8 +1,12 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>Seats</title>
-<style>body{font:16px system-ui;margin:1rem}#stars{display:block;height:20px;background:gold}#plan{display:block;margin:1rem 0;background:#eee}</style>
+<style>body{font:16px system-ui;margin:1rem}#stars{display:block;height:20px;background:gold}#plan{display:block;margin:1rem 0;background:#eee}
+.menu{display:inline-block;position:relative;padding:.3rem .7rem;background:#ddd}.items{position:absolute;top:100%;left:0;background:#ccc}.items>*{display:block;width:8rem}
+#file>.items{display:none}#file:hover>.items{display:block}</style>
 <h1>Seats</h1>
+<div class="menu" id="file">File <div class="items"><button id="paper">Print</button> <span id="export">Export</span></div></div>
+<div class="menu" id="view">View</div> <div class="menu" id="help">Help</div>
 <span id="stars" title="Rate the last concert"></span>
 <canvas id="plan" width="300" height="3000"></canvas>
 <p id="out"></p>
@@ -22,4 +26,32 @@ stars.onclick = ({ offsetX }) => {
   out.textContent = count + " stars";
   if (count === 4) throw new Error("Cannot save " + count + " stars");
 };
+// Bug 3: printing fails. Its menu only needs CSS to open under the mouse.
+paper.onclick = () => { throw new Error("Cannot print"); };
+// Bug 4: saving as PDF fails. It is in a menu inside that menu, which opens if the mouse stays for a
+// moment, and closes if the mouse leaves.
+let opening;
+window.export.onmouseenter = () => {
+  opening = setTimeout(() => {
+    window.export.insertAdjacentHTML("beforeend", '<div class="items" id="formats" style="top:0;left:100%"><button id="png">PNG</button><button id="pdf">PDF</button></div>');
+    pdf.onclick = () => { throw new Error("Cannot save as PDF"); };
+  }, 400);
+};
+window.export.onmouseleave = () => { clearTimeout(opening); document.getElementById("formats")?.remove(); };
+// Bug 5: a large print fails. The menu is somewhere else on the page, as with many libraries. Its entries
+// are loaded, and only one menu is open at a time.
+let shut;
+for (const menu of [view, help]) {
+  menu.onmouseover = async () => {
+    clearTimeout(shut);
+    document.getElementById("list")?.remove();
+    const box = menu.getBoundingClientRect(), sizes = await (await fetch("/api/" + menu.id)).json();
+    document.getElementById("list")?.remove();
+    document.body.insertAdjacentHTML("beforeend", `<div class="items" id="list" style="left:${box.x}px;top:${box.bottom + 10}px">${sizes.map((size) => `<button name="${size}">${size}</button>`).join("")}</div>`);
+    list.onmouseover = () => clearTimeout(shut);
+    list.onclick = ({ target }) => { if (target.name === "Large") throw new Error("Cannot show " + target.name); };
+    list.onmouseleave = menu.onmouseleave;
+  };
+  menu.onmouseleave = () => { shut = setTimeout(() => document.getElementById("list")?.remove(), 300); };
+}
 </script>
