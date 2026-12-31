@@ -79,7 +79,9 @@ pub fn replay(args: Vec<str>) -> u8
     let chrome = relive.cdp.find_chrome()?
     let profile = relive.cdp.make_profile()?
     defer relive.cdp.remove_profile(profile)
-    let browser = relive.cdp.Browser.launch(chrome, profile, headless)?
+    // Workers, other tabs and frames of other sites do not get their replies from the recording.
+    let offline = true
+    let browser = relive.cdp.Browser.launch(chrome, profile, headless, offline)?
     defer browser.close()
     let session = browser.attach()?
     let player = relive.replay.Player.start(mut browser, session, recording)?
