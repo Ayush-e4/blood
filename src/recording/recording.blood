@@ -84,7 +84,7 @@ pub struct Recording {
     pub steps: Vec<Step>
     /// In the order the page received them.
     pub responses: Vec<Response>
-    /// First line of every script error, in order.
+    /// First line of every script error, in order. Errors that the page only logged count too.
     pub errors: Vec<str>
     pub last_error_ms: u64
     /// Every WebSocket the page opened, in order.

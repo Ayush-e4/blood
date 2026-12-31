@@ -19,6 +19,19 @@ test "an error is shortened to its first line" {
     assert exception_line(params)? == "TypeError: x"
 }
 
+priv fn logged(kind: str, args: str) -> Option<str> fails { std.json.Bad } {
+    logged_line("{\"type\":\"$kind\",\"args\":[$args]}")?
+}
+
+test "an error that the page logs counts, other messages do not" {
+    let text = "{\"type\":\"string\",\"value\":\"ERROR\"}"
+    let error = "{\"type\":\"object\",\"subtype\":\"error\",\"description\":\"TypeError: x\\n    at y\"}"
+    assert (logged("error", "$text,$error")? ?? "") == "TypeError: x"
+    assert logged("error", text)? is .None
+    assert logged("error", "")? is .None
+    assert logged("warning", error)? is .None
+}
+
 test "reads a paused reply" {
     let params = "{\"requestId\":\"1\",\"request\":{\"method\":\"POST\",\"url\":\"http://a/b\",\"postData\":\"hi\"},\"responseStatusCode\":201,\"responseHeaders\":[{\"name\":\"X\",\"value\":\"y\"}]}"
     let reply = read_reply(params)?

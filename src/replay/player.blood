@@ -91,6 +91,9 @@ priv fn handle(mut p: Player, mut b: relive.cdp.Browser, event: relive.cdp.Messa
         "Runtime.bindingCalled" => hear_socket(mut b, p.session, mut p.sockets, event.body)?,
         "Page.javascriptDialogOpening" => p.dialogs.opened(event.body)?,
         "Runtime.exceptionThrown" => p.errors.push(relive.record.exception_line(event.body)?),
+        "Runtime.consoleAPICalled" => if relive.record.logged_line(event.body)? is .Some(line) {
+            p.errors.push(move line)
+        },
         "Target.detachedFromTarget" | "Inspector.detached" => {
             fail relive.cdp.Error { message: "the tab was closed", closed: true }
         }

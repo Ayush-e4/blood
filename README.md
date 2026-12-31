@@ -15,7 +15,8 @@ account, and never opens a network port. **Early and experimental.**
 ## How it works
 
 `record` opens your app in a separate Chrome with an empty profile. It saves what you do, every
-reply the page receives, any script errors and what the page showed last, all in one `.relive` file.
+reply the page receives, any script errors (also those the page only logs) and what the page
+showed last, all in one `.relive` file.
 
 `replay` repeats those steps in a fresh Chrome and answers every request from the file. Whoever
 opens it needs relive and Chrome, but not your server, database or code.

@@ -1,0 +1,9 @@
+/// Pages that catch their own errors.
+namespace relive.cli
+
+@tag("chrome") @timeout(ms: 60000)
+test "an error that the page only logs happens again" {
+    provide { std.sys.Host } {
+        assert search_bug(["share.click()"], 150)?.contains("Same bug again: TypeError: Cannot read properties of undefined")
+    }
+}
