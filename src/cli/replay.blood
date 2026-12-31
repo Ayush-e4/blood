@@ -37,7 +37,7 @@ priv fn print_stuck(player: relive.replay.Player, step: u64, steps: u64) needs {
 
 priv fn report(recording: relive.recording.Recording, player: relive.replay.Player) -> u8
     needs { std.sys.Stdio } fails { std.sys.IoError } {
-    let verdict = relive.replay.judge(recording, player.errors, player.popups(), player.page)
+    let verdict = relive.replay.judge(recording, player.errors, player.popups(), player.page, player.errors_before)
     // Any missing reply may be why the replay went another way.
     print_missing(player, verdict is .NotSeen(_) || verdict is .OtherPage(_))
     match verdict {
@@ -47,7 +47,10 @@ priv fn report(recording: relive.recording.Recording, player: relive.replay.Play
         }
         .NotSeen(error) => {
             std.sys.Stdio.write_out("This error did not happen again: $error\n")?
-            for other in player.errors { std.sys.Stdio.write_out("This happened instead: $other\n")? }
+            for other in player.errors {
+                let text = if other == error { "It only happened earlier." } else { "This happened instead: $other" }
+                std.sys.Stdio.write_out("$text\n")?
+            }
             DIFFERENT
         }
         .SamePage => {

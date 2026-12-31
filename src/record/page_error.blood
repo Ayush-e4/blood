@@ -6,14 +6,28 @@ priv fn first_line(text: str) -> str {
     text[0..end].clone()
 }
 
+/// What was thrown, if it was a plain value or object and not an error.
+priv fn thrown(exception: std.json.Cursor) -> str fails { std.json.Bad } {
+    if exception.get_field("value")? is .Some(value) {
+        if value.kind()? is .Str { return value.as_str()? }
+        return (try std.bytes.to_str(value.raw()?)).ok() ?? ""
+    }
+    let .Some(preview) = exception.get_field("preview")? else { return "" }
+    let parts: Vec<str> = []
+    let properties = preview.field("properties")?
+    while properties.next_elem()? is .Some(p) { parts.push("${p.str_or("name", "")?}: ${p.str_or("value", "")?}") }
+    "{${std.text.join(parts, ", ")}}"
+}
+
 /// Reads a `Runtime.exceptionThrown` event.
 pub fn exception_line(params: str) -> str fails { std.json.Bad } {
     let details = std.json.Cursor.new(std.bytes.of_str(params)).field("exceptionDetails")?
-    if details.get_field("exception")? is .Some(exception) {
-        let description = exception.str_or("description", "")?
-        if !description.is_empty() { return first_line(description) }
-    }
-    first_line(details.str_or("text", "unknown error")?)
+    let text = details.str_or("text", "unknown error")?
+    let .Some(exception) = details.get_field("exception")? else { return first_line(text) }
+    let description = exception.str_or("description", "")?
+    if !description.is_empty() && exception.str_or("subtype", "")? == "error" { return first_line(description) }
+    let value = thrown(exception)?
+    first_line(if value == "" { if description == "" { text } else { description } } else { "$text $value" })
 }
 
 /// Reads a `Runtime.consoleAPICalled` event. Gives the error in it if the page logged one with
