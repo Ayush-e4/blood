@@ -48,11 +48,11 @@ pub fn Player.start(mut b: relive.cdp.Browser, session: str, recording: relive.r
     b.call(session, "Network.enable", "{}")?
     b.call(session, "Network.setCacheDisabled", "{\"cacheDisabled\":true}")?
     b.call(session, "Runtime.addBinding", "{\"name\":\"$SOCKET_BINDING\"}")?
-    let random = std.json.encode(relive.recording.random_script(recording.seed, recording.random_by_place))
+    let random = std.json.encode(relive.recording.own(relive.recording.random_script(recording.seed, recording.random_by_place)))
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$random}")?
-    let no_worker = std.json.encode(relive.recording.NO_SERVICE_WORKER)
+    let no_worker = std.json.encode(relive.recording.own(relive.recording.NO_SERVICE_WORKER))
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$no_worker}")?
-    let script = std.json.encode(SOCKET_SCRIPT)
+    let script = std.json.encode(relive.recording.own(SOCKET_SCRIPT))
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$script}")?
     b.call(session, "Fetch.enable", "{\"patterns\":[{\"urlPattern\":\"*\"}]}")?
     b.call(session, "Emulation.setTimezoneOverride", "{\"timezoneId\":${std.json.encode(recording.time_zone)}}")?
@@ -63,9 +63,9 @@ pub fn Player.start(mut b: relive.cdp.Browser, session: str, recording: relive.r
         b.call(session, "Emulation.setDeviceMetricsOverride", "{$size,\"deviceScaleFactor\":0,\"mobile\":false}")?
     }
     let offset = recording.started_wall_ms - std.time.wall_ns() / 1_000_000
-    let clock = std.json.encode(relive.recording.clock_script(offset))
+    let clock = std.json.encode(relive.recording.own(relive.recording.clock_script(offset)))
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$clock}")?
-    let user = std.json.encode(user_script(recording))
+    let user = std.json.encode(relive.recording.own(user_script(recording)))
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$user}")?
     let started = std.sys.Clock.now()
     b.send(session, "Page.navigate", "{\"url\":${std.json.encode(recording.start_url)}}")?
@@ -176,7 +176,7 @@ pub fn Player.ask(mut p: Player, mut b: relive.cdp.Browser, method: str, params:
 /// Runs a script and returns the raw JSON of its value. `None` if the page was not ready.
 priv fn evaluate(mut p: Player, mut b: relive.cdp.Browser, script: str) -> Option<str>
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
-    let params = "{\"returnByValue\":true,\"awaitPromise\":true,\"expression\":${std.json.encode(script)}}"
+    let params = "{\"returnByValue\":true,\"awaitPromise\":true,\"expression\":${std.json.encode(relive.recording.own(script))}}"
     let .Some(reply) = p.ask(mut b, "Runtime.evaluate", params)? else { return .None }
     let result = std.json.Cursor.new(std.bytes.of_str(reply)).field("result")?
     let .Some(value) = result.get_field("value")? else { return .None }

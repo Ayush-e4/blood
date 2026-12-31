@@ -1,0 +1,13 @@
+/// Lets relive's scripts work in pages that use the names of the browser for their own things.
+namespace relive.recording
+
+/// What the scripts use after the page has started. A page with a `class Node`, or an address in a
+/// `const URL`, hides Chrome's own from every script that runs in it. Names that a page cannot take,
+/// such as `document`, are left out.
+pub const OWN_NAMES: str = "Array, Blob, ClipboardEvent, CloseEvent, DOMException, DataTransfer, Event, EventTarget, InputEvent, JSON, KeyboardEvent, Map, Math, MessageEvent, Node, Object, Promise, Reflect, Symbol, TypeError, URL, Uint8Array, atob, getComputedStyle, navigator, parseFloat, parseInt, performance, requestAnimationFrame, requestIdleCallback, setTimeout"
+
+/// The script `script`, which must be an expression, with Chrome's own things behind these names. The
+/// first script that runs keeps them for the later ones, so one has to run before the page's own code.
+pub fn own(script: str) -> str {
+    "(({ $OWN_NAMES }) => $script)(window.__relive_own ??= { $OWN_NAMES })"
+}
