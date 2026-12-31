@@ -102,6 +102,7 @@ priv fn handle(mut p: Player, mut b: relive.cdp.Browser, event: relive.cdp.Messa
     match event.method {
         "Fetch.requestPaused" => p.answers.ask(mut b, p.session, event.body)?,
         "Network.loadingFinished" | "Network.loadingFailed" => p.answers.arrived(event.body)?,
+        "Page.frameNavigated" => p.answers.navigated(event.body)?,
         "Runtime.bindingCalled" => hear_socket(mut b, p.session, mut p.sockets, event.body)?,
         "Page.javascriptDialogOpening" => p.dialogs.opened(event.body)?,
         "Runtime.exceptionThrown" => p.errors.push(relive.record.exception_line(event.body)?),
@@ -131,10 +132,11 @@ pub fn Player.run(mut p: Player, mut b: relive.cdp.Browser, time: u64)
             }
         }
         let at = p.now_ms()
-        p.answers.send_due(mut b, p.session, p.sockets.step, at, p.hurry)?
+        let quiet = std.sys.Clock.now() - p.active_at > QUIET
+        if quiet && excuse(mut p.sockets, mut p.answers, at) { p.active_at = std.sys.Clock.now() }
+        p.answers.send_due(mut b, p.session, p.sockets, at, p.hurry)?
         p.dialogs.send_due(mut b, p.session, at)?
-        let patient = std.sys.Clock.now() - p.active_at < QUIET
-        if deliver(mut b, p.session, mut p.sockets, at, patient)? { p.active_at = std.sys.Clock.now() }
+        if deliver(mut b, p.session, mut p.sockets, p.answers, at)? { p.active_at = std.sys.Clock.now() }
     }
 }
 
