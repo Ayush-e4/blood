@@ -10,11 +10,15 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
   if (window.top !== window) return;
   // The component around an element inside a shadow root, or null.
   const hostOf = (el) => { const root = el.getRootNode(); return root instanceof ShadowRoot ? root.host : null; };
+  // React numbers its ids in the order in which it draws, as `:r1a:`, `«r1a»` or `_r_1a_`. On a slower
+  // computer the same id may be on another element.
+  const isCounted = (value) => /:r[0-9a-z]+:|«r[0-9a-z]+»|_r_[0-9a-z]+_/i.test(value ?? "");
   const selectorOf = (el) => {
     const root = el.getRootNode(), host = hostOf(el), outside = host ? selectorOf(host) + " >>> " : "";
     const unique = (s) => { try { return root.querySelectorAll(s).length === 1; } catch { return false; } };
     for (const name of ["data-testid", "data-test", "id", "name", "aria-label"]) {
       const value = el.getAttribute(name);
+      if (isCounted(value)) continue;
       const s = value && "[" + name + "=" + JSON.stringify(value) + "]";
       if (s && unique(s)) return outside + s;
     }
