@@ -104,6 +104,17 @@ pub fn Recording.new(start_url: str) -> Recording {
     }
 }
 
+/// What a pop-up said, on one line. Empty if it only asked whether to leave the page.
+pub fn popup_line(message: str) -> str {
+    let line = message.replace("\n", " ").trim()
+    if line == "" { "" } else { "Pop-up: $line" }
+}
+
+/// What the pop-ups said, in order.
+pub fn Recording.popups(r: Recording) -> Vec<str> {
+    [popup_line(d.message) for d in r.dialogs if popup_line(d.message) != ""]
+}
+
 /// The steps as a person would describe them: typing in one field counts once.
 pub fn Recording.actions(r: Recording) -> Vec<Step> {
     let actions: Vec<Step> = []

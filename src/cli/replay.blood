@@ -22,13 +22,14 @@ priv fn print_stuck(player: relive.replay.Player, step: u64, steps: u64) needs {
     print_missing(player)
     std.sys.Stdio.write_out("The replay got stuck at step $step of $steps.\n")?
     print_lines("Errors until then:", player.errors)?
+    print_lines("Pop-ups until then:", player.popups())?
     print_lines("The page shows:", player.page)?
 }
 
 priv fn report(recording: relive.recording.Recording, player: relive.replay.Player) -> u8
     needs { std.sys.Stdio } fails { std.sys.IoError } {
     print_missing(player)
-    match relive.replay.judge(recording, player.errors, player.page) {
+    match relive.replay.judge(recording, player.errors, player.popups(), player.page) {
         .SameBug(error) => {
             std.sys.Stdio.write_out("Same bug again: $error\n")?
             DONE

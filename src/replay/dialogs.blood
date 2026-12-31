@@ -2,6 +2,8 @@
 namespace relive.replay
 
 pub struct Dialogs {
+    /// What the pop-ups said, in order.
+    pub seen: Vec<str>
     priv saved: Vec<relive.recording.Dialog>
     /// How many have been answered.
     priv done: u64
@@ -11,13 +13,16 @@ pub struct Dialogs {
 }
 
 pub fn Dialogs.new(move saved: Vec<relive.recording.Dialog>) -> Dialogs {
-    Dialogs { saved, done: 0, open: false, leaving: false }
+    Dialogs { seen: [], saved, done: 0, open: false, leaving: false }
 }
 
 /// Handles `Page.javascriptDialogOpening`.
 pub fn Dialogs.opened(mut d: Dialogs, params: str) fails { std.json.Bad } {
     d.open = true
-    d.leaving = std.json.Cursor.new(std.bytes.of_str(params)).str_or("type", "")? == "beforeunload"
+    let event = std.json.Cursor.new(std.bytes.of_str(params))
+    d.leaving = event.str_or("type", "")? == "beforeunload"
+    let line = relive.recording.popup_line(event.str_or("message", "")?)
+    if line != "" { d.seen.push(move line) }
 }
 
 /// The answer to give now, if a question is open and its moment has come. A question that was not

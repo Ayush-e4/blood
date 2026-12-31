@@ -6,11 +6,11 @@ pub enum Verdict {
     SameBug { error: str }
     /// A recorded error did not happen.
     NotSeen { error: str }
-    /// There were no errors to compare, but the page ended up the same.
+    /// There were no errors to compare, but the pop-ups and the page were the same.
     SamePage
-    /// The page ended up different.
+    /// The pop-ups said something else, or the page ended up different.
     OtherPage { change: Change }
-    /// The recording has neither errors nor a final page.
+    /// The recording has neither errors nor pop-ups nor a final page.
     NothingToCompare
 }
 
@@ -32,16 +32,20 @@ priv fn only_in(a: Vec<str>, b: Vec<str>) -> Vec<str> {
     found
 }
 
-/// Compares a recording with the errors and the page seen in its replay.
-pub fn judge(r: relive.recording.Recording, errors: Vec<str>, page: Vec<str>) -> Verdict {
+/// Compares a recording with the errors, the pop-ups and the page seen in its replay.
+pub fn judge(r: relive.recording.Recording, errors: Vec<str>, popups: Vec<str>, page: Vec<str>) -> Verdict {
     for error in r.errors {
         if !errors.contains(error) { return .NotSeen(error.clone()) }
     }
+    let before = r.popups()
+    let after = popups.clone()
     if r.page is .Some(recorded) {
-        if recorded.lines != page {
-            return .OtherPage(Change { gone: only_in(recorded.lines, page), new: only_in(page, recorded.lines) })
-        }
+        before.append_cloned(recorded.lines)
+        after.append_cloned(page)
+    }
+    if before != after {
+        return .OtherPage(Change { gone: only_in(before, after), new: only_in(after, before) })
     }
     if !r.errors.is_empty() { return .SameBug(r.errors[0].clone()) }
-    if r.page is .Some(_) { .SamePage } else { .NothingToCompare }
+    if before.is_empty() { .NothingToCompare } else { .SamePage }
 }

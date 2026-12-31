@@ -31,7 +31,7 @@ opens it needs relive and Chrome, but not your server, database or code.
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Done. For `replay`: the same errors happened, and the page ended up the same. |
+| 0 | Done. For `replay`: the same errors happened, pop-ups said the same, and the page ended up the same. |
 | 1 | The replay ended differently. |
 | 2 | The command line was wrong. |
 | 3 | The recording has nothing to compare, so the replay proves nothing. |
@@ -58,7 +58,7 @@ python3 examples/cart/server.py
 ## Limits today
 
 - Tested on macOS (Apple silicon) and Linux (x86-64), not on Windows
-- Only script errors, text and form fields are compared, so wrong colors, images or layout are not
+- Only script errors, pop-ups, text and form fields are compared, so wrong colors, images or layout are not
   detected
 - The final page is not compared if the tab is closed within about a quarter of a second of the last
   step
