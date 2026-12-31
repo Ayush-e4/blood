@@ -23,25 +23,52 @@ pub const IN_PAGE: str = r#"((el, { x, y }) => {
   return { x, y };
 })"#
 
-/// Called with an element or null, and `IN_PAGE`. Returns the middle of the element, or null if it is
-/// not ready.
+/// Called with an element or null, `IN_PAGE`, and the recorded place in the element or null. Returns where
+/// to click, or null if the element is not ready. That is the middle if the click would not reach the
+/// element at the recorded place.
 /// With `still`, an element that moves is not ready: pop-ups often jump to their place at first, and
 /// a click would land where they were.
-pub const FIND: str = r#"(async (el, inPage, still) => {
+pub const FIND: str = r#"(async (el, inPage, still, spot) => {
   if (!el || el.disabled) return null;
-  el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
-  const middle = () => {
-    const box = el.getBoundingClientRect();
-    return box.width && box.height ? inPage(el, { x: box.x + box.width / 2, y: box.y + box.height / 2 }) : null;
+  const page = el.ownerDocument.defaultView.top, show = () => el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+  const placeAt = (share) => {
+    const box = el.getBoundingClientRect(), round = (pixels) => Math.round(pixels * 100) / 100;
+    return box.width && box.height ? { x: round(box.x + box.width * share.x), y: round(box.y + box.height * share.y) } : null;
   };
-  const before = middle();
+  // Whether a click there goes to the element, and not to a button in it or to something in front of it.
+  const reaches = (place) => {
+    if (!place) return false;
+    const { x, y } = inPage(el, place);
+    if (x < 0 || y < 0 || x >= page.innerWidth || y >= page.innerHeight) return false;
+    let at = el.ownerDocument.elementFromPoint(place.x, place.y);
+    for (let inner; (inner = at?.shadowRoot?.elementFromPoint(place.x, place.y)) && inner !== at;) at = inner;
+    for (; at && at !== el; at = at.assignedSlot ?? at.parentNode ?? at.host) {
+      if (at.matches?.("button,a,input,select,textarea,label,[role=button]")) return false;
+    }
+    return !!at;
+  };
+  show();
+  // An element larger than the window can be in its middle without showing the place.
+  if (spot && !reaches(placeAt(spot))) {
+    const around = (at) => at.assignedSlot ?? at.parentElement ?? at.getRootNode().host ?? at.ownerDocument.defaultView.frameElement;
+    for (let at = around(el), place; at && (place = placeAt(spot)); at = around(at)) {
+      const { x, y } = inPage(el, place);
+      at.scrollBy({ left: x - page.innerWidth / 2, top: y - page.innerHeight / 2, behavior: "instant" });
+    }
+    if (!reaches(placeAt(spot))) show();
+  }
+  const aim = () => {
+    const place = spot && placeAt(spot), goal = reaches(place) ? place : placeAt({ x: 0.5, y: 0.5 });
+    return goal && inPage(el, goal);
+  };
+  const before = aim();
   if (!before || !still) return before;
   // Two frames later. A window that nobody can see draws none.
   await new Promise((done) => {
     requestAnimationFrame(() => requestAnimationFrame(done));
     setTimeout(done, 500);
   });
-  const now = middle();
+  const now = aim();
   return now && Math.hypot(now.x - before.x, now.y - before.y) < 1 ? now : null;
 })"#
 

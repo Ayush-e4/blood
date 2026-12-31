@@ -1,0 +1,37 @@
+/// Bugs that depend on where in an element the user clicked.
+namespace relive.cli
+
+/// A script that gives the place `x`, `y` in an element, counted from its top left. It scrolls there first.
+priv fn place(name: str, x: str, y: str) -> str {
+    "((box) => { scrollBy(0, box.y + $y - innerHeight / 2); box = $name.getBoundingClientRect(); return { startContainer: $name, getBoundingClientRect: () => ({ x: box.x + $x, y: box.y + $y, width: 0, height: 0 }) }; })($name.getBoundingClientRect())"
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a click on a drawing is repeated at the same place, also far down" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        record_bug("seats", ["click ${place("plan", "45", "2085")}"], 150, folder.join("profile")?, file)?
+        assert try_run(["replay", file, "--headless"])?.text == "Same bug again: Error: Cannot book B70\n"
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a click on something that has another width now is repeated at the same share of it" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        record_bug("seats", ["click ${place("stars", "box.width * 0.7", "5")}"], 150, folder.join("profile")?, file)?
+        let saved = relive.recording.load(file)?
+        saved.width *= 2
+        saved.save(file)?
+        assert try_run(["replay", file.clone(), "--headless"])?.text == "Same bug again: Error: Cannot save 4 stars\n"
+        // Before places were recorded, a click went to the middle.
+        saved.steps[0].spot = .None
+        saved.errors = []
+        saved.save(file)?
+        assert try_run(["replay", file, "--headless"])?.text.contains("    3 stars\n")
+    }
+}

@@ -1,0 +1,25 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Seats</title>
+<style>body{font:16px system-ui;margin:1rem}#stars{display:block;height:20px;background:gold}#plan{display:block;margin:1rem 0;background:#eee}</style>
+<h1>Seats</h1>
+<span id="stars" title="Rate the last concert"></span>
+<canvas id="plan" width="300" height="3000"></canvas>
+<p id="out"></p>
+<script>
+// Bug 1: seat B70 cannot be booked. The plan is one drawing, larger than most windows, so only the place
+// of a click tells which seat is meant.
+const brush = plan.getContext("2d"), SIZE = 30;
+for (let row = 0; row < 100; row++) for (let at = 0; at < 10; at++) brush.strokeRect(at * SIZE + 2, row * SIZE + 2, SIZE - 4, SIZE - 4);
+plan.onclick = ({ offsetX, offsetY }) => {
+  const seat = "ABCDEFGHIJ"[Math.floor(offsetX / SIZE)] + (Math.floor(offsetY / SIZE) + 1);
+  if (seat === "B70") throw new Error("Cannot book " + seat);
+  out.textContent = "Booked " + seat;
+};
+// Bug 2: four stars out of five are not saved. The bar is as wide as the window.
+stars.onclick = ({ offsetX }) => {
+  const count = Math.ceil(offsetX / stars.clientWidth * 5);
+  out.textContent = count + " stars";
+  if (count === 4) throw new Error("Cannot save " + count + " stars");
+};
+</script>

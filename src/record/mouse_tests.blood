@@ -50,3 +50,18 @@ test "a right click in an editor notes the caret" {
         assert steps == ["rightclick [id=\"line\"] - - 0,0,3-0,0,3"]
     }
 }
+
+@tag("chrome") @timeout(ms: 60000)
+test "a click with the mouse tells where in the element it was" {
+    provide { std.sys.Host } {
+        // It grows as soon as the button goes down.
+        let steps = clicked(r#"document.body.innerHTML = "<input id=size type=range><p id=go style='width:200px;height:100px'></p>";
+          go.onpointerdown = () => { go.style.height = go.offsetHeight * 2 + "px"; };
+          const at = (x, y) => { const box = go.getBoundingClientRect(); return { startContainer: go, getBoundingClientRect: () => ({ x: box.x + x, y: box.y + y, width: 0, height: 0 }) }; };
+          const send = window.__relive_step;
+          window.__relive_step = (step) => { const { spot } = JSON.parse(step); send(step); if (spot) steps.at(-1).selector += " " + spot.x + " " + spot.y; };"#,
+            ["click at(50, 10)", "right-click at(0, 50)", "click size"])?
+        // The steps of a slider tell its value.
+        assert steps == ["click [id=\"go\"] 0.25 0.1 - -", "rightclick [id=\"go\"] 0 0.25 - -", "click [id=\"size\"] - -"]
+    }
+}
