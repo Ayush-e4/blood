@@ -1,9 +1,9 @@
 /// Reads what a page shows, so a replay can be compared with its recording.
 namespace relive.recording
 
-/// Gives a list of lines: the address, the visible text and the form fields. Web components are
-/// read too, passwords are not. Chrome's own error pages differ by cause, so only the address of
-/// those counts.
+/// Gives a list of lines: the address, the visible text and the form fields. Web components and
+/// frames are read too, passwords are not. Chrome's own error pages differ by cause, so only the
+/// address of those counts.
 pub const PAGE_STATE: str = r#"(() => {
   const lines = ["Address: " + location.href];
   if (location.protocol === "chrome-error:") return lines;
@@ -20,6 +20,8 @@ pub const PAGE_STATE: str = r#"(() => {
     for (const el of root.querySelectorAll("*")) {
       if (/^(input|textarea|select)$/i.test(el.tagName)) field(el);
       if (el.shadowRoot) read(el.shadowRoot, el.shadowRoot.children);
+      const frame = el.getClientRects().length ? el.contentDocument : null;
+      if (frame?.body) read(frame, [frame.body]);
     }
   };
   if (document.body) read(document, [document.body]);

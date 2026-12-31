@@ -36,7 +36,8 @@ priv fn press(mut b: relive.cdp.Browser, session: str, name: str) fails { relive
 /// drags the mouse from there to the right edge of that.
 priv fn click(mut b: relive.cdp.Browser, session: str, target: str)
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
-    let script = "JSON.stringify([$target].map((it) => it.getBoundingClientRect()).flatMap((box, i) => [box.x + box.width / (i ? 1 : 2), box.y + box.height / 2]))"
+    let page = "(it) => { const box = it.getBoundingClientRect(); let { x, y } = box, at = it.startContainer ?? it; for (let frame; (frame = at.ownerDocument.defaultView.frameElement); at = frame) { const outer = frame.getBoundingClientRect(), style = getComputedStyle(frame); x += outer.x + frame.clientLeft + parseFloat(style.paddingLeft); y += outer.y + frame.clientTop + parseFloat(style.paddingTop); } return { x, y, width: box.width, height: box.height }; }"
+    let script = "JSON.stringify([$target].map($page).flatMap((box, i) => [box.x + box.width / (i ? 1 : 2), box.y + box.height / 2]))"
     let reply = b.call(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(script)}}")?
     let at = std.json.decode<Vec<f64>>(std.json.Cursor.new(std.bytes.of_str(reply)).field("result")?.str_or("value", "[]")?)?
     let last = at.len() - 2

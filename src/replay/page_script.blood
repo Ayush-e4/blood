@@ -2,26 +2,37 @@
 namespace relive.replay
 
 /// Called with a selector from the recording. Returns its element, or null. ` >>> ` goes into the
-/// shadow root of the element before it, but means nothing inside quotes.
+/// shadow root or the frame before it, but means nothing inside quotes.
 pub const LOOK_UP: str = r#"((selector) => {
   let root = document, el = null;
   const parts = / >>> ((?:"(?:\\[^]|[^"\\])*"|'(?:\\[^]|[^'\\])*'|\\[^]|(?! >>> )[^"'\\])+)/g;
   for (const [, part] of (" >>> " + selector).matchAll(parts)) {
     el = root?.querySelector(part);
-    root = el?.shadowRoot;
+    root = el?.shadowRoot ?? el?.contentDocument;
   }
   return el ?? null;
 })"#
 
-/// Called with an element or null. Returns the middle of the element, or null if it is not ready.
+/// Called with an element and a place in its frame. Returns the same place in the whole page.
+pub const IN_PAGE: str = r#"((el, { x, y }) => {
+  for (let frame; (frame = el.ownerDocument.defaultView?.frameElement); el = frame) {
+    const box = frame.getBoundingClientRect(), style = getComputedStyle(frame), scale = box.width / frame.offsetWidth || 1;
+    x = box.x + (frame.clientLeft + parseFloat(style.paddingLeft) + x) * scale;
+    y = box.y + (frame.clientTop + parseFloat(style.paddingTop) + y) * scale;
+  }
+  return { x, y };
+})"#
+
+/// Called with an element or null, and `IN_PAGE`. Returns the middle of the element, or null if it is
+/// not ready.
 /// With `still`, an element that moves is not ready: pop-ups often jump to their place at first, and
 /// a click would land where they were.
-pub const FIND: str = r#"(async (el, still) => {
+pub const FIND: str = r#"(async (el, inPage, still) => {
   if (!el || el.disabled) return null;
   el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
   const middle = () => {
     const box = el.getBoundingClientRect();
-    return box.width && box.height ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : null;
+    return box.width && box.height ? inPage(el, { x: box.x + box.width / 2, y: box.y + box.height / 2 }) : null;
   };
   const before = middle();
   if (!before || !still) return before;

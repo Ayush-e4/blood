@@ -55,7 +55,7 @@ test "an element that moves is not ready for a click" {
           setInterval(() => { busy.style.left = (parseInt(busy.style.left || 0) + 7) % 500 + "px"; }, 1);"#
         browser.call(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(page)}}")?
         for (target, still, expected) in [("calm", true, "object"), ("busy", false, "object"), ("busy", true, "null")] {
-            let script = std.json.encode("$FIND($target,$still).then((found) => found ? typeof found : 'null')")
+            let script = std.json.encode("$FIND($target,$IN_PAGE,$still).then((found) => found ? typeof found : 'null')")
             let reply = browser.call(session, "Runtime.evaluate", "{\"awaitPromise\":true,\"expression\":$script}")?
             assert std.json.Cursor.new(std.bytes.of_str(reply)).field("result")?.str_or("value", "")? == expected
         }
