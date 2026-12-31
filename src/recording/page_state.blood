@@ -12,7 +12,8 @@ pub const PAGE_STATE: str = r#"(() => {
   };
   const field = (el) => {
     if (["password", "hidden", "file"].includes(el.type) || !el.getClientRects().length) return;
-    const value = ["checkbox", "radio"].includes(el.type) ? (el.checked ? "on" : "off") : JSON.stringify(el.value);
+    const choices = el.multiple && [...el.selectedOptions ?? []].map((option) => JSON.stringify(option.value)).join(", ");
+    const value = ["checkbox", "radio"].includes(el.type) ? (el.checked ? "on" : "off") : choices || JSON.stringify(el.value);
     lines.push("Field " + (el.name || el.id || el.placeholder || el.type) + ": " + value);
   };
   const read = (root, parts) => {
@@ -27,6 +28,11 @@ pub const PAGE_STATE: str = r#"(() => {
   if (document.body) read(document, [document.body]);
   return lines;
 })()"#
+
+/// The script for a replay. Older files name only the first choice in a list where several can be chosen.
+pub fn page_state(exact_fields: bool) -> str {
+    if exact_fields { PAGE_STATE } else { PAGE_STATE.replace("el.multiple && ", "false && ") }
+}
 
 /// What the page showed last.
 @derive(std.Json)

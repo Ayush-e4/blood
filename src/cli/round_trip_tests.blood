@@ -43,8 +43,15 @@ priv fn record_bug(name: str, actions: Vec<str>, pause_ms: u64, profile: str, fi
         done += relive.sample.act(mut browser, session, action)?
     }
     settle(mut recorder, mut browser, 1700)?
-    // Fails here, and not in the replay, when the page missed an action.
-    assert recorder.recording.steps.len() == done
+    // Fails here, and not in the replay, when the page missed an action. Leaving a field may be a step
+    // too, lists and sliders tell that they were clicked, and a key may also write.
+    let steps = recorder.recording.steps
+    let extra: u64 = 0
+    for i in 0..steps.len() {
+        let written = i > 0 && steps[i].kind == "input" && steps[i - 1].kind == "press"
+        if steps[i].kind == "change" || steps[i].value == "event" || written { extra += 1 }
+    }
+    assert steps.len() >= done && steps.len() - extra <= done
     while recorder.recording.page is .None {
         recorder.look(mut browser)?
         settle(mut recorder, mut browser, 20)?

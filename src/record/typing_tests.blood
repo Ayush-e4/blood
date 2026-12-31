@@ -62,7 +62,7 @@ test "fields inside an editor and next to it stay normal fields" {
         let steps = typed("$TEXT; memo.insertAdjacentHTML('beforeend', '<span contenteditable=false><input id=size></span>')", [
             "size.focus()", "type 7", "press Enter",
         ])?
-        assert steps == ["input 7", "press Enter"]
+        assert steps == ["input 7", "press Enter", "change enter"]
     }
 }
 
@@ -76,8 +76,8 @@ test "outside editors, a key is a step if it does more than write" {
         ])?
         assert steps == [
             "press k 2", "press g",
-            "press Backspace", "input a", "press Enter 8", "input a", "input a", "press Escape",
-            "input 4", "press 7", "press Tab", "select M",
+            "press Backspace", "input a", "press Enter 8", "input a", "input a", "press Escape", "change",
+            "input 4", "press 7", "press Tab", "change", "select M",
         ]
     }
 }

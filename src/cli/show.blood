@@ -14,7 +14,10 @@ priv fn describe(step: relive.recording.Step) -> str {
         "rightclick" => "${held}right-click ${step.selector}",
         "input" => "type ${std.json.encode(step.value)} in ${step.selector}",
         "type" => "type ${step.value} in ${step.selector}",
-        "select" => "choose ${std.json.encode(step.value)} in ${step.selector}",
+        "select" => {
+            let chosen = [std.json.encode(choice) for choice in step.choices ?? [step.value.clone()]]
+            "choose ${if chosen.is_empty() { "nothing" } else { std.text.join(chosen, ", ") }} in ${step.selector}"
+        }
         "press" => "press ${step.value} in ${step.selector}",
         "enter" => "press Enter in ${step.selector}",
         other => "$other ${step.selector}",

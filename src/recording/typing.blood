@@ -32,6 +32,9 @@ pub fn Step.is_typing(s: Step) -> bool {
     }
 }
 
+/// Whether this is Enter outside of an editor.
+pub fn Step.is_enter(s: Step) -> bool { s.kind == "enter" || (s.kind == "press" && s.value == "Enter") }
+
 /// Whether this is a key that does more than write, such as Enter, an arrow or Ctrl+B.
 pub fn Step.is_command(s: Step) -> bool {
     s.kind == "press" || (s.kind == "key" && (s.value == "Enter" || s.key_text() == ""))

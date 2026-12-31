@@ -48,6 +48,8 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
   };
   const report = (kind, el, value, more) => send(kind, selectorOf(el), value, more);
   const ticks = (el) => ["checkbox", "radio", "file"].includes(el.type);
+  // Where the mouse is decides what a slider or a list says. The steps for its value tell that already.
+  const isAimed = (el) => el.type === "range" || (el.tagName === "SELECT" && (el.multiple || el.size > 1));
   const isInside = (el, host) => !!el && (hostOf(el) === host || isInside(hostOf(el), host));
   // An icon is often a component of its own, inside the button that people mean.
   const buttonAround = (el) => el && (el.closest("button,a") || buttonAround(hostOf(el)));
@@ -87,10 +89,10 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
   const extras = (event, count) => ({ count: count > 1 ? count : undefined, modifiers: heldIn(event) || undefined });
   // Some menus open while the button goes down and then cover the page, so that the click hits
   // something else. If the pointer has moved, the user may have changed their mind.
-  let pressed = null, byKey = false, label = null;
+  let pressed = null, byKey = false, entering = null, label = null;
   on("pointerdown", (event) => {
     const hit = hitBy(event);
-    byKey = false; label = null;
+    byKey = false; entering = label = null;
     if (!isElement(hit)) return void (pressed = null);
     const el = clickable(hit);
     pressed = { el, selector: selectorOf(el), x: event.clientX, y: event.clientY, editor: isRich(hit) ? editorOf(hit) : null };
@@ -119,12 +121,18 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     if (event.detail === 0 && byKey) return;
     label = hit.closest("label");
     if (before?.control === hit) return;
+    if (isAimed(clickable(hit))) return report("click", clickable(hit), "event");
     // The button that went down in an editor chose a place or some text there, wherever it came up.
     const editor = event.detail > 0 && pressed?.editor?.isConnected ? pressed.editor : null;
     const caret = editor ? caretOf(editor) : undefined, more = { ...extras(event, event.detail), caret };
     if (event.detail > 0 && isPressed(event)) send("click", pressed.selector, "", more);
     else report("click", caret && !editor.contains(hit) ? editor : clickable(hit), "", more);
   });
+  // Once the user has left a field, or pressed Enter in it. Shadow roots keep this event to themselves,
+  // so it is heard on the field.
+  const changed = (event) => {
+    if (event.isTrusted) report("change", event.currentTarget, entering === event.currentTarget ? "enter" : "");
+  };
   on("input", (event) => {
     const now = performance.now(), target = event.composedPath()[0];
     if (!isElement(target)) return;
@@ -132,8 +140,13 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     if (now - fieldAt < 50 && isInside(field, target)) return;
     field = target; fieldAt = now;
     if (isRich(target)) return;
-    if (target.tagName === "SELECT") report("select", target, target.value);
-    else if ("value" in target && !ticks(target)) report("input", target, target.value);
+    if (target.tagName === "SELECT") {
+      const choices = target.multiple ? [...target.selectedOptions].map((option) => option.value) : undefined;
+      return report("select", target, target.value, { choices });
+    }
+    if (!("value" in target) || ticks(target)) return;
+    report("input", target, target.value);
+    target.addEventListener("change", changed, true);
   });
   // Fields for text, and others whose keys only change the value, which is reported anyway.
   const isText = (el) => el.tagName === "TEXTAREA"
@@ -144,6 +157,7 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     const target = event.composedPath()[0], name = event.key;
     if (!event.isTrusted || !isElement(target)) return;
     const key = keyOf(event);
+    entering = name === "Enter" ? target : null;
     held = key && isRich(target) ? name : null;
     if (!key) return;
     if (held) return pressKey(target, name, key);

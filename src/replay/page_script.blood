@@ -45,32 +45,43 @@ pub const FIND: str = r#"(async (el, inPage, still) => {
   return now && Math.hypot(now.x - before.x, now.y - before.y) < 1 ? now : null;
 })"#
 
-/// Called with an element and a value. Changes the field the way one key press would.
-/// Does nothing if a key that was pressed before has already changed it.
-pub const FILL: str = r#"((el, value) => {
+/// Called with an element, a value, and all choices for a list where several can be chosen. Changes the
+/// field the way one key press would.
+pub const FILL: str = r#"((el, value, choices) => {
   el.focus();
-  if (el.value === value && el.tagName !== "SELECT") return true;
+  const isList = el.tagName === "SELECT";
+  const set = (value) => Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, value);
+  // A real key has written this already.
+  if (!isList && el.value === value) return true;
   // Some pages listen for the keys and not for the text. More than one new letter came without a key.
-  const before = [...el.value ?? ""], after = [...value], added = after.length - before.length;
+  const before = [...el.value ?? ""], after = [...value], added = isList ? 0 : after.length - before.length;
   const key = added === 1 ? after.find((letter, i) => letter !== before[i]) : added === -1 ? "Backspace" : null;
   const keyCode = key === "Backspace" ? 8 : /^[a-z0-9 ]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : 0;
-  const tell = (kind) => key && el.tagName !== "SELECT"
+  const tell = (kind) => key
     && el.dispatchEvent(new KeyboardEvent(kind, { key, keyCode, bubbles: true, composed: true, cancelable: true }));
   tell("keydown");
-  if (el.isContentEditable) el.textContent = value;
-  else Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, value);
+  if (choices) for (const option of el.options) option.selected = choices.includes(option.value);
+  else if (el.isContentEditable) el.textContent = value;
+  else set(value);
   // Unlike a change event, an input event is also seen outside the component it happens in.
   el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
-  if (el.tagName === "SELECT") el.dispatchEvent(new Event("change", { bubbles: true }));
+  if (isList) el.dispatchEvent(new Event("change", { bubbles: true }));
   tell("keyup");
   return true;
 })"#
 
-/// Called with an element or null, and with the key pressed in it next, if any. Says that typing in the
-/// field is finished, as leaving it would. Returns whether it is.
-pub const DONE_TYPING: str = r#"((el, key) => {
-  if (key && key !== "Tab" && (key !== "Enter" || el?.tagName === "TEXTAREA")) return false;
-  el?.dispatchEvent(new Event("change", { bubbles: true }));
+/// Called with an element or null. Says that typing in the field is finished, as leaving it would. After
+/// real keys, Chrome says that itself: for sliders at once, for text later, when the page need not hear it
+/// again.
+pub const DONE_TYPING: str = r#"((el) => {
+  const told = Symbol.for("relive told");
+  if (!el) return true;
+  if (el[told]) return !(el[told] = false);
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+  const { value } = el;
+  el.addEventListener("change", (event) => {
+    if (event.isTrusted && el.value === value) event.stopImmediatePropagation();
+  }, { capture: true, once: true });
   return true;
 })"#
 
@@ -83,6 +94,9 @@ pub const MOVE_KEYBOARD: str = r#"((el) => {
     defaultView.focus();
     el.ownerDocument.activeElement?.blur();
   } else if (el.getRootNode().activeElement !== el || !el.ownerDocument.hasFocus()) el.focus();
+  const told = Symbol.for("relive told");
+  el[told] = false;
+  el.addEventListener("change", (event) => { el[told] = event.isTrusted; }, { capture: true, once: true });
   return true;
 })"#
 

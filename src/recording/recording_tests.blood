@@ -16,6 +16,21 @@ test "typing in one field is one action, but every change is kept" {
     assert actions[1].selector == "#b"
 }
 
+test "Enter finishes a field before it is pressed, and that is not an action" {
+    let r = Recording.new("http://localhost/")
+    let steps: Vec<(str, str, str, u64)> = [
+        ("input", "#a", "h", 1), ("enter", "#a", "", 2), ("change", "#a", "enter", 3),
+        ("enter", "#a", "", 4), ("change", "#a", "", 5), ("enter", "#b", "", 6), ("change", "#a", "enter", 7),
+    ]
+    for (kind, selector, value, at_ms) in steps {
+        r.add_step(Step { kind: kind.clone(), selector: selector.clone(), value: value.clone(), at_ms })
+    }
+    let order = std.text.join([s.kind.clone() for s in r.steps], " ")
+    assert order == "input change enter enter change enter change"
+    assert r.steps[1].at_ms == 2
+    assert r.actions().len() == 4
+}
+
 test "a saved recording reads back the same" {
     provide { std.sys.MemFs } {
         let r = Recording.new("http://localhost/?a=\"q\"")

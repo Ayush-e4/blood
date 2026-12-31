@@ -44,8 +44,9 @@ pub struct Player {
     priv hurry: bool
     /// The newest answer to a question the page was asked.
     priv answer: Option<relive.cdp.Message>
-    /// The field being typed in, or empty.
+    /// The field being typed in, or empty. Only for older files, which do not say when that was over.
     priv typing_in: str
+    priv exact_fields: bool
 }
 
 /// Opens the recorded page.
@@ -80,7 +81,7 @@ pub fn Player.start(mut b: relive.cdp.Browser, session: str, recording: relive.r
     let started = std.sys.Clock.now()
     b.send(session, "Page.navigate", "{\"url\":${std.json.encode(recording.start_url)}}")?
     Player {
-        session: session.clone(), errors: [], errors_before: 0, page: [], started, lag_ms: 0, active_at: started, hurry: false, typing_in: "", answer: .None,
+        session: session.clone(), errors: [], errors_before: 0, page: [], started, lag_ms: 0, active_at: started, hurry: false, typing_in: "", exact_fields: recording.exact_fields, answer: .None,
         answers: Answers.new(recording.responses.clone(), std.num.max(recording.started_wall_ms, 0).to_u64()),
         sockets: Sockets.new(recording.sockets.clone()),
         dialogs: Dialogs.new(recording.dialogs.clone()),
@@ -225,22 +226,20 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
         evaluate(mut p, mut b, idle(if quick { HEAD_START_MS / 2 } else { 500 }))?
     }
     if p.typing_in != "" && (step.kind != "input" || step.selector != p.typing_in) {
-        let key = if step.kind == "press" && step.selector == p.typing_in { std.json.encode(step.value) } else { "null" }
-        let done = evaluate(mut p, mut b, "$DONE_TYPING(${element(p.typing_in)},$key)")?
-        if done is .None || done == .Some("true") { p.typing_in = "" }
+        evaluate(mut p, mut b, "$DONE_TYPING(${element(p.typing_in)})")?
+        p.typing_in = ""
     }
-    let point = find(mut p, mut b, step)?
+    let point = if step.kind == "change" { Point { x: 0.0, y: 0.0 } } else { find(mut p, mut b, step)? }
     let target = element(step.selector)
     if step.kind == "rightclick" { evaluate(mut p, mut b, "$NO_MENU($target)")? }
     while p.now_ms() < step.at_ms { p.run(mut b, MILLI)? }
     p.lag_ms += p.now_ms() - step.at_ms
     p.errors_before = p.errors.len()
     match step.kind {
+        "click" if step.value == "event" => { evaluate(mut p, mut b, "$target.click()")? }
         "click" | "rightclick" => click(p.session, mut b, point, step)?,
-        "input" | "select" => {
-            if step.kind == "input" { p.typing_in = step.selector.clone() }
-            evaluate(mut p, mut b, "$FILL($target,${std.json.encode(step.value)})")?
-        }
+        "input" | "select" => fill(mut p, mut b, step)?,
+        "change" => { evaluate(mut p, mut b, "$DONE_TYPING($target)")? }
         "enter" => {
             evaluate(mut p, mut b, "$FOCUS($target)")?
             press_enter(p, mut b)?
@@ -255,7 +254,7 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
 /// Notes what the page shows now, if it answers.
 pub fn Player.look(mut p: Player, mut b: relive.cdp.Browser)
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
-    if evaluate(mut p, mut b, relive.recording.PAGE_STATE)? is .Some(lines) {
+    if evaluate(mut p, mut b, relive.recording.page_state(p.exact_fields))? is .Some(lines) {
         p.page = std.json.decode<Vec<str>>(lines)?
     }
 }

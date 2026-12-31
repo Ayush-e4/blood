@@ -35,6 +35,20 @@ pub fn note_page(mut r: relive.recording.Recording, move lines: Vec<str>, now_ms
     r.page = .Some(relive.recording.PageState { lines, at_ms, after_step: r.steps.len() })
 }
 
+/// Forgets that the user left a field last, if nothing came of it. Closing the tab can do that too, and
+/// then the page was not checked again.
+pub fn drop_idle_change(mut r: relive.recording.Recording) {
+    let count = r.steps.len()
+    if count == 0 || r.steps[count - 1].kind != "change" { return }
+    let left_ms = r.steps[count - 1].at_ms
+    for reply in r.responses { if reply.after_step == count { return } }
+    if r.settled_ms() >= left_ms { return }
+    r.steps.truncate(count - 1)
+    if r.page is .Some(page) {
+        r.page = .Some(relive.recording.PageState { after_step: std.num.min(page.after_step, count - 1), ..page.clone() })
+    }
+}
+
 /// Forgets the page if the user did something after it was last checked.
 pub fn drop_stale_page(mut r: relive.recording.Recording) {
     let stale = if r.page is .Some(page) { page.after_step < r.steps.len() } else { false }
