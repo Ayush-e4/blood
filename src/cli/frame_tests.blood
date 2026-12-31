@@ -42,3 +42,36 @@ test "live messages reach the frames that asked for them" {
         assert outcome.code == DONE
     }
 }
+
+/// A frame that is looked at while it is still empty, and writes itself anew once its page is there.
+priv const LETTER: str = r#"<body><script>
+  const frame = document.createElement("iframe");
+  frame.id = "letter";
+  frame.srcdoc = "<p>Loading";
+  document.body.append(frame);
+  frame.contentDocument.body;
+  frame.onload = () => {
+    frame.onload = null;
+    const inner = frame.contentDocument;
+    inner.open();
+    inner.write('<button id="sign">Sign</button>');
+    inner.close();
+  };
+</script>"#
+
+@tag("chrome") @timeout(ms: 60000)
+test "a click counts in a frame that was looked at early and then writes itself anew" {
+    provide { std.sys.Host } {
+        let profile = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move profile)
+        let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile.path(), true)?
+        defer browser.close()
+        let session = browser.attach()?
+        let url = "data:text/html;base64,${std.enc.base64_str(std.bytes.of_str(LETTER), .Standard)}"
+        let r = relive.record.Recorder.start(mut browser, session, url)?
+        settle(mut r, mut browser, 500)?
+        relive.sample.act(mut browser, session, "click letter.contentDocument.getElementById('sign')")?
+        settle(mut r, mut browser, 200)?
+        assert ["${s.kind} ${s.selector}" for s in r.recording.steps] == ["click [id=\"letter\"] >>> [id=\"sign\"]"]
+    }
+}
