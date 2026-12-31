@@ -1,0 +1,35 @@
+/// Keys that do more than write, outside of rich text editors.
+namespace relive.cli
+
+/// The chat opens a moment after its key. A slow computer can take a while, and keys pressed before that
+/// go to the page.
+priv const OPENS_MS: u64 = 600
+
+@tag("chrome") @timeout(ms: 60000)
+test "a chat that is used with keys only is repeated" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        let actions: Vec<str> = ["press c", "type ab", "press ArrowDown", "press Escape", "type hi", "press ArrowDown", "press Enter"]
+        record_bug("search", actions, OPENS_MS, folder.join("profile")?, file)?
+        let steps = summary(relive.recording.load(file)?)
+        assert steps.contains("1. press \"c\" in html > body:nth-of-type(1)\n")
+        assert steps.contains("3. press ArrowDown, Escape in [id=\"chat\"]\n")
+        let outcome = try_run(["replay", file, "--headless"])?
+        assert outcome.text == "Same bug again: Error: Cannot send \"hi\"\n"
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a page that listens for keys sees them while text is typed" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        let actions: Vec<str> = ["press c", "type bo"]
+        record_bug("search", actions, OPENS_MS, folder.join("profile")?, file)?
+        let outcome = try_run(["replay", file, "--headless"])?
+        assert outcome.text == "Same bug again: Error: Cannot find a name after o 79\n"
+    }
+}

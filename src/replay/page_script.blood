@@ -46,19 +46,43 @@ pub const FIND: str = r#"(async (el, inPage, still) => {
 })"#
 
 /// Called with an element and a value. Changes the field the way one key press would.
+/// Does nothing if a key that was pressed before has already changed it.
 pub const FILL: str = r#"((el, value) => {
   el.focus();
+  if (el.value === value && el.tagName !== "SELECT") return true;
+  // Some pages listen for the keys and not for the text. More than one new letter came without a key.
+  const before = [...el.value ?? ""], after = [...value], added = after.length - before.length;
+  const key = added === 1 ? after.find((letter, i) => letter !== before[i]) : added === -1 ? "Backspace" : null;
+  const keyCode = key === "Backspace" ? 8 : /^[a-z0-9 ]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : 0;
+  const tell = (kind) => key && el.tagName !== "SELECT"
+    && el.dispatchEvent(new KeyboardEvent(kind, { key, keyCode, bubbles: true, composed: true, cancelable: true }));
+  tell("keydown");
   if (el.isContentEditable) el.textContent = value;
   else Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, value);
   // Unlike a change event, an input event is also seen outside the component it happens in.
   el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
   if (el.tagName === "SELECT") el.dispatchEvent(new Event("change", { bubbles: true }));
+  tell("keyup");
   return true;
 })"#
 
-/// Called with an element or null. Says that typing in the field is finished, as leaving it would.
-pub const DONE_TYPING: str = r#"((el) => {
+/// Called with an element or null, and with the key pressed in it next, if any. Says that typing in the
+/// field is finished, as leaving it would. Returns whether it is.
+pub const DONE_TYPING: str = r#"((el, key) => {
+  if (key && key !== "Tab" && (key !== "Enter" || el?.tagName === "TEXTAREA")) return false;
   el?.dispatchEvent(new Event("change", { bubbles: true }));
+  return true;
+})"#
+
+/// Called with an element or null. Moves the keyboard to it, and returns null if that is not possible yet.
+/// Keys that go to no field go to the page itself.
+pub const MOVE_KEYBOARD: str = r#"((el) => {
+  if (!el || el.disabled) return null;
+  const { body, documentElement, defaultView } = el.ownerDocument;
+  if (el === body || el === documentElement) {
+    defaultView.focus();
+    el.ownerDocument.activeElement?.blur();
+  } else if (el.getRootNode().activeElement !== el || !el.ownerDocument.hasFocus()) el.focus();
   return true;
 })"#
 

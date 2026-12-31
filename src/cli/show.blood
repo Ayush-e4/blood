@@ -15,6 +15,7 @@ priv fn describe(step: relive.recording.Step) -> str {
         "input" => "type ${std.json.encode(step.value)} in ${step.selector}",
         "type" => "type ${step.value} in ${step.selector}",
         "select" => "choose ${std.json.encode(step.value)} in ${step.selector}",
+        "press" => "press ${step.value} in ${step.selector}",
         "enter" => "press Enter in ${step.selector}",
         other => "$other ${step.selector}",
     }

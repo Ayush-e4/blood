@@ -190,4 +190,27 @@ team.onclick = () => {
   };
   draw();
 };
+// Bug 22: writing to Bo fails. All of it works with keys: "c" opens the chat, the arrow keys choose who
+// gets the message, Escape starts again and Enter sends it.
+addEventListener("keydown", ({ key, target }) => {
+  if (key !== "c" || target !== document.body) return;
+  const names = ["Ann", "Bo", "Cy"];
+  let to = 0;
+  out.innerHTML = '<textarea id="chat"></textarea> <span id="to">Ann</span>';
+  // The letter that opened the chat should not be in it.
+  setTimeout(() => chat.focus());
+  chat.onkeydown = (event) => {
+    if (event.key === "Escape") { to = 0; chat.value = ""; }
+    if (event.key === "ArrowDown") to++;
+    window.to.textContent = names[to];
+    if (event.key !== "Enter" || event.shiftKey) return;
+    event.preventDefault();
+    if (to === 1) throw new Error("Cannot send " + JSON.stringify(chat.value));
+    out.textContent = "Sent to " + names[to];
+  };
+  // Bug 23: like many older pages, it looks for names when a key comes up, which fails for "bo".
+  chat.onkeyup = ({ key, keyCode }) => {
+    if (chat.value === "bo") throw new Error("Cannot find a name after " + key + " " + keyCode);
+  };
+});
 </script>

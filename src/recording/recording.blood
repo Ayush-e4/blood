@@ -30,8 +30,9 @@ pub struct Response {
 /// One thing the user did.
 @derive(std.Json)
 pub struct Step {
-    /// `click`, `rightclick`, `input`, `select` or `enter`. In rich text editors also `key` (one key
-    /// press), `insert` (text that came without a key), `paste` and `cut`.
+    /// `click`, `rightclick`, `input`, `select` or `press` (a key that does more than write; in older
+    /// files only `enter`). In rich text editors also `key` (any key), `insert` (text that came without a
+    /// key), `paste` and `cut`.
     pub kind: str
     /// CSS. ` >>> ` between two selectors means "inside that element's shadow root".
     pub selector: str
@@ -153,11 +154,12 @@ pub fn Recording.actions(r: Recording) -> Vec<Step> {
     let i = 0
     while i < r.steps.len() {
         let step = r.steps[i]
-        if step.is_typing() {
+        if step.is_typing() || step.kind == "press" {
             let end = i
-            while end < r.steps.len() && r.steps[end].is_typing() && r.steps[end].selector == step.selector { end += 1 }
+            while end < r.steps.len() && r.steps[end].selector == step.selector && r.steps[end].is_typing() == step.is_typing()
+                && (step.is_typing() || r.steps[end].kind == "press") { end += 1 }
             let value = describe_typing(r.steps[i..end])
-            actions.push(Step { kind: "type", selector: step.selector.clone(), value, at_ms: step.at_ms })
+            actions.push(Step { kind: if step.is_typing() { "type" } else { "press" }, selector: step.selector.clone(), value, at_ms: step.at_ms })
             i = end
             continue
         }
