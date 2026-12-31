@@ -1,0 +1,21 @@
+namespace relive.replay
+
+/// 21 October 2026, 07:28:00 UTC.
+priv const THEN: u64 = 1_792_567_680_000
+
+test "a cookie that was still good when recorded loses its last date" {
+    assert lasting("a=1; Path=/; Expires=Wed, 21 Oct 2026 07:28:01 GMT; Secure", THEN) == "a=1; Path=/; Secure"
+    assert lasting("a=1; expires=Thu, 1-Jan-2099 00:00:00 GMT", THEN) == "a=1"
+}
+
+test "a cookie that the server removed stays removed" {
+    for gone in ["Wed, 21 Oct 2026 07:27:59 GMT", "Thu, 01 Jan 1970 00:00:00 GMT", "Fri, 01 Jan 1960 00:00:00 GMT"] {
+        assert lasting("a=; expires=$gone", THEN) == "a=; expires=$gone"
+    }
+}
+
+test "the rest of a cookie stays as it was" {
+    for cookie in ["a=1", "a=x=y; Max-Age=60; SameSite=Lax", "expires", "a=1; Expires=soon", "a=1; Expires=0"] {
+        assert lasting(cookie, THEN) == cookie
+    }
+}

@@ -1,0 +1,35 @@
+/// Keeps cookies alive in recordings that are replayed much later.
+namespace relive.replay
+
+/// `cookie` without its last date, unless that had passed by `now_ms`, when it was recorded: that is
+/// how a server removes one. Chrome follows the real clock here, even though the page does not.
+pub fn lasting(cookie: str, now_ms: u64) -> str {
+    let kept = ""
+    for part in cookie.split(";") {
+        let pair = part.split("=")
+        if pair.len() == 2 && std.text.eq_ignore_ascii_case(pair[0].trim(), "expires") {
+            // A date that cannot be read is left to Chrome.
+            let date = read_date(pair[1]) ?? 0
+            if date > now_ms { continue }
+        }
+        if !kept.is_empty() { kept.push(";") }
+        kept.push(part)
+    }
+    kept
+}
+
+/// Reads a date like `Wed, 21 Oct 2026 07:28:00 GMT` as milliseconds since 1970. Dates before then
+/// count as 0.
+priv fn read_date(text: str) -> u64 fails { std.Malformed } {
+    let parts = [p.clone() for p in text.replace("-", " ").split(" ") if !p.is_empty()]
+    if parts.len() < 5 { fail std.Malformed { at: 0 } }
+    let months = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ")
+    let month: u64 = 0
+    for i in 0..12 {
+        if std.text.eq_ignore_ascii_case(months[i], parts[2]) { month = i + 1 }
+    }
+    let moment = std.time.parse_rfc3339("${parts[3]}-${two_digits("$month")}-${two_digits(parts[1])}T${parts[4]}Z")?
+    if moment.ns < 0 { 0 } else { (moment.ns / 1_000_000).to_u64() }
+}
+
+priv fn two_digits(n: str) -> str { if n.len() == 1 { "0$n" } else { n.clone() } }
