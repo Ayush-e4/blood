@@ -27,11 +27,17 @@ priv fn describe(step: relive.recording.Step) -> str {
     }
 }
 
+/// What the mouse had to be over before a click.
+priv fn describe_way(step: relive.recording.Step) -> str {
+    if step.hovers.is_empty() { return "" }
+    " after moving the mouse over ${std.text.join([h.selector.clone() for h in step.hovers], ", then ")}"
+}
+
 /// The whole report for one recording.
 pub fn summary(r: relive.recording.Recording) -> str {
     let out = "Page: ${plain(r.start_url)}\n\nSteps:\n"
     let actions = r.actions()
-    for i in 0..actions.len() { out.push("  ${i + 1}. ${plain(describe(actions[i]))}\n") }
+    for i in 0..actions.len() { out.push("  ${i + 1}. ${plain("${describe(actions[i])}${describe_way(actions[i])}")}\n") }
     out.push("\nReplies:\n")
     for reply in r.responses {
         let status = if reply.unanswered { "no reply" } else if reply.failed { "failed" } else { "${reply.status}" }

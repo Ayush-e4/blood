@@ -69,13 +69,17 @@ python3 examples/cart/server.py
   step
 - Going back to another site counts as something the user did, even if the page did it with a script
 - Dates, time zones, languages and random numbers are not repeated inside workers
-- Web components with a closed shadow root count as one element: a click inside is repeated in their
-  middle, and typing inside is usually lost
+- Web components with a closed shadow root count as one element: a click inside is repeated at
+  the same place, and typing inside is usually lost
 - In rich text editors, text or files dropped with the mouse, pasted files, and undo or formatting from
   Chrome's own menu are not repeated. Shortcuts such as Cmd+B only work if the replay runs on the same
   kind of system as the recording.
-- Dragging, clicks with the middle mouse button and moving the mouse over something are not repeated, so
-  menus that only open under the mouse are not found
+- If something has another size in the replay, for example because of other fonts, a click on it is repeated
+  at the same share of its width and height
+- Dragging and clicks with the middle mouse button are not repeated
+- Moving the mouse over something is only repeated if a click needs it, for example to open a menu. What
+  is hidden by its size or by moving it out of sight, and not by `display`, `visibility` or `opacity`,
+  does not count
 - Frames that show another site are not recorded, and reach no server in a replay. Sandboxed
   frames get new random numbers
 - WebSockets of workers and requests of shared workers are not repeated

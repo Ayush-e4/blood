@@ -1,4 +1,4 @@
-/// Repeats clicks with a real mouse.
+/// Repeats clicks with a real mouse, and what it was over before.
 namespace relive.replay
 
 /// Where to click, in page pixels.
@@ -31,4 +31,30 @@ priv fn click(session: str, mut b: relive.cdp.Browser, at: Point, step: relive.r
         b.send(session, "Input.dispatchMouseEvent", params)?
     }
     hold(session, mut b, step.held(), false)?
+}
+
+/// How long to wait for each element that the mouse has to be over.
+priv const HOVER_LIMIT: u64 = 3_000 * MILLI
+
+/// Moves the mouse as the user did to make the target of `step` appear, unless it can be seen already. Tells
+/// whether the mouse was moved. An entry of a menu is only there once the mouse has opened that menu, so
+/// each one is waited for.
+priv fn hover(mut p: Player, mut b: relive.cdp.Browser, step: relive.recording.Step) -> bool
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    let moved = false
+    for i in 0..step.hovers.len() {
+        let over = step.hovers[i]
+        while p.now_ms() + over.before_ms < step.at_ms { p.run(mut b, TICK)? }
+        if evaluate(mut p, mut b, "$IS_SHOWN(${element(step.selector)})")? is .Some(_) { break }
+        let target = relive.recording.Step {
+            kind: "click", selector: over.selector.clone(), value: "", at_ms: step.at_ms, spot: over.spot.clone(),
+        }
+        let .Some(at) = find(mut p, mut b, target, HOVER_LIMIT, moved)? else { continue }
+        b.send(p.session, "Input.dispatchMouseEvent", "{\"type\":\"mouseMoved\",\"x\":${at.x},\"y\":${at.y}}")?
+        moved = true
+        // Some menus only open if the mouse stays for a moment.
+        let next = if i + 1 < step.hovers.len() { step.hovers[i + 1].before_ms } else { 0 }
+        p.run(mut b, (over.before_ms - std.num.min(next, over.before_ms)) * MILLI)?
+    }
+    moved
 }

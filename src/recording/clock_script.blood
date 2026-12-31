@@ -1,4 +1,4 @@
-/// Moves a page's calendar, so a replay happens on the day of the recording.
+/// Moves a page's calendar, so a replay happens on the day of the recording. Cookies follow it.
 namespace relive.recording
 
 /// The page still sees time pass normally. Dates made from given values are left alone.
@@ -21,6 +21,25 @@ priv const CLOCK_TEMPLATE: str = r#"(() => {
     return made.get(this);
   } });
   format.formatToParts = function (date) { return toParts.call(this, date === undefined ? now() : date); };
+  // Chrome follows the real clock when a cookie runs out. So it is told how long a cookie lasts, and not
+  // until when. One whose date has passed is being deleted, and stays as it is. Chrome ignores time zones.
+  const { parse } = Real, { get, set } = Object.getOwnPropertyDescriptor(Document.prototype, "cookie");
+  const readDate = (text) => parse(text.replace(/-(?=[a-z])|(?<=[a-z])-/gi, " ").replace(/(GMT|UTC|[+-]\d{4}|\().*/i, "") + " GMT");
+  Object.defineProperty(Document.prototype, "cookie", { configurable: true, enumerable: true, get, set(cookie) {
+    const text = `${cookie}`, lasting = /;\s*max-age\s*=\s*-?\d/i.test(text) ? text
+      : text.replace(/(;\s*)expires\s*=([^;]*)/gi, (all, before, date) => {
+        const left = Math.ceil((readDate(date) - now()) / 1000);
+        return left > 0 ? before + "max-age=" + left : all;
+      });
+    set.call(this, lasting);
+  } });
+  if (window.CookieStore) {
+    const { set } = CookieStore.prototype;
+    CookieStore.prototype.set = function (cookie, ...rest) {
+      const until = cookie?.expires;
+      return set.call(this, until == null ? cookie : { ...cookie, expires: until - OFFSET }, ...rest);
+    };
+  }
   if (!window.Temporal) return;
   const { Now, Instant } = Temporal, instant = () => Instant.fromEpochMilliseconds(now());
   const zoned = (zone = Now.timeZoneId()) => instant().toZonedDateTimeISO(zone);

@@ -37,11 +37,19 @@ priv fn only_in(a: Vec<str>, b: Vec<str>) -> Vec<str> {
 
 priv fn times(errors: Vec<str>, error: str) -> u64 { errors.count { e => e == error } }
 
+/// When the user began the last thing they did. A bug can show at the first letter of a word.
+priv fn last_action_ms(r: relive.recording.Recording) -> u64 {
+    if r.steps.is_empty() { return 0 }
+    let i = r.steps.len() - 1
+    while i > 0 && r.steps[i].goes_on_writing(r.steps[i - 1]) { i -= 1 }
+    r.steps[i].at_ms
+}
+
 /// Whether an error came after everything the user did. Older files only tell that of the last one.
 priv fn is_late(r: relive.recording.Recording, i: u64) -> bool {
-    let last_step = if r.steps.is_empty() { 0 } else { r.steps[r.steps.len() - 1].at_ms }
-    if r.error_times.len() == r.errors.len() { return r.error_times[i] >= last_step }
-    i == r.errors.len() - 1 && r.last_error_ms > 0 && r.last_error_ms >= last_step
+    let last = last_action_ms(r)
+    if r.error_times.len() == r.errors.len() { return r.error_times[i] >= last }
+    i == r.errors.len() - 1 && r.last_error_ms > 0 && r.last_error_ms >= last
 }
 
 /// The error that is the bug: it came after everything the user did, and was new then. Others may have
@@ -71,7 +79,7 @@ priv fn not_seen(r: relive.recording.Recording, errors: Vec<str>, before: u64) -
 }
 
 /// Compares a recording with the errors, the pop-ups and the page seen in its replay. The first
-/// `before` errors happened before the last step.
+/// `before` errors happened before the last thing the user did.
 pub fn judge(r: relive.recording.Recording, errors: Vec<str>, popups: Vec<str>, page: Vec<str>, before: u64 = 0) -> Verdict {
     if not_seen(r, errors, before) is .Some(error) { return .NotSeen(error) }
     let before = r.popups()

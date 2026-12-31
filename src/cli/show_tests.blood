@@ -39,6 +39,14 @@ test "describes all kinds of clicks in plain words" {
         "Steps:\n  1. double-click #a\n  2. Ctrl+Shift+click #b\n  3. right-click #c\n  4. click #d\n  5. click #e right after that\n")
 }
 
+test "tells where the mouse was before a click" {
+    let r = relive.recording.Recording.new("http://localhost:3000/")
+    let hovers: Vec<relive.recording.Hover> = [relive.recording.Hover { selector: "#file", before_ms: 900 }, relive.recording.Hover { selector: "#export", before_ms: 400 }]
+    r.steps.push(relive.recording.Step { kind: "click", selector: "#pdf", value: "", at_ms: 1, hovers })
+    r.steps.push(relive.recording.Step { kind: "click", selector: "#pdf", value: "", at_ms: 2, count: .Some(2) })
+    assert summary(r).contains("1. double-click #pdf after moving the mouse over #file, then #export\n")
+}
+
 test "adds http to a bare address only" {
     assert full_url("localhost:3000") == "http://localhost:3000"
     assert full_url("https://a.test/") == "https://a.test/"
