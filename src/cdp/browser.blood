@@ -18,8 +18,9 @@ pub linear struct Browser {
     priv asked: Vec<u64>
 }
 
-/// Starts Chrome with its own `profile` folder, apart from the user's normal Chrome.
-pub fn Browser.launch(chrome: str, profile: str, headless: bool) -> Browser
+/// Starts Chrome with its own `profile` folder, apart from the user's normal Chrome. When `offline`, it
+/// can connect to no server, not even on this computer.
+pub fn Browser.launch(chrome: str, profile: str, headless: bool, offline: bool = false) -> Browser
     needs { std.sys.Process } fails { Error } {
     let command = std.sys.command("/bin/sh")
     let args: Vec<str> = [
@@ -28,6 +29,7 @@ pub fn Browser.launch(chrome: str, profile: str, headless: bool) -> Browser
         "--user-data-dir=$profile",
     ]
     if headless { args.push("--headless=new") }
+    if offline { args.push("--host-resolver-rules=MAP * ~NOTFOUND") }
     args.push("about:blank")
     for arg in args { std.sys.arg(mut command, arg) }
     let options = std.sys.SpawnOptions { stderr: .Null, ..std.sys.SpawnOptions.piped() }

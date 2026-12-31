@@ -30,8 +30,8 @@ pub struct Response {
 /// One thing the user did.
 @derive(std.Json)
 pub struct Step {
-    /// `click`, `input`, `select` or `enter`. In rich text editors also `key` (one key press), `insert`
-    /// (text that came without a key), `paste` and `cut`.
+    /// `click`, `rightclick`, `input`, `select` or `enter`. In rich text editors also `key` (one key
+    /// press), `insert` (text that came without a key), `paste` and `cut`.
     pub kind: str
     /// CSS. ` >>> ` between two selectors means "inside that element's shadow root".
     pub selector: str
@@ -46,6 +46,12 @@ pub struct Step {
     /// For `paste`: the formatted text, if there was one.
     @std.Json(omit_empty)
     pub html: str = ""
+    /// For clicks that came quickly after another: 2 for the second one of a double click, and so on.
+    @std.Json(omit_empty)
+    pub count: Option<u64> = .None
+    /// For clicks: the keys held meanwhile, added up as in `Key`.
+    @std.Json(omit_empty)
+    pub modifiers: Option<u64> = .None
 }
 
 /// One WebSocket message.
@@ -87,6 +93,8 @@ pub struct Recording {
     pub started_wall_ms: i64
     pub time_zone: str
     pub locale: str
+    /// The languages the browser told the page that the user prefers. Empty in older files.
+    pub languages: Vec<str> = []
     /// Whether the browser told the page that it was online.
     pub online: bool = true
     /// Size of the page's window in page pixels, or 0 if unknown.
@@ -99,6 +107,8 @@ pub struct Recording {
     /// First line of every script error, in order. Errors that the page only logged count too.
     pub errors: Vec<str>
     pub last_error_ms: u64
+    /// When each of `errors` happened. Empty in older files.
+    pub error_times: Vec<u64> = []
     /// Every WebSocket the page opened, in order.
     pub sockets: Vec<Socket>
     /// Decides the random numbers pages get.
@@ -118,6 +128,12 @@ pub fn Recording.new(start_url: str) -> Recording {
     }
 }
 
+pub fn Recording.add_error(mut r: Recording, move line: str, at_ms: u64) {
+    r.errors.push(move line)
+    r.error_times.push(at_ms)
+    r.last_error_ms = at_ms
+}
+
 /// What a pop-up said, on one line. Empty if it only asked whether to leave the page.
 pub fn popup_line(message: str) -> str {
     let line = message.replace("\n", " ").trim()
@@ -130,7 +146,8 @@ pub fn Recording.popups(r: Recording) -> Vec<str> {
 }
 
 /// The steps as a person would describe them: typing in one field counts once. Everything typed in an
-/// editor becomes one step of the kind `type`, with a readable list as its value.
+/// editor becomes one step of the kind `type`, with a readable list as its value. Quick clicks in one
+/// place become one step of the kind `clicks`.
 pub fn Recording.actions(r: Recording) -> Vec<Step> {
     let actions: Vec<Step> = []
     let i = 0
@@ -149,6 +166,10 @@ pub fn Recording.actions(r: Recording) -> Vec<Step> {
         if step.kind == "input" && count > 0 {
             let same = actions[count - 1].kind == "input" && actions[count - 1].selector == step.selector
             if same { actions.truncate(count - 1) }
+        } else if count > 0 && step.goes_on(actions[count - 1]) {
+            actions.truncate(count - 1)
+            actions.push(Step { kind: "clicks", ..step.clone() })
+            continue
         }
         actions.push(step.clone())
     }

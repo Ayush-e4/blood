@@ -19,6 +19,17 @@ test "an error is shortened to its first line" {
     assert exception_line(params)? == "TypeError: x"
 }
 
+priv fn thrown_line(exception: str) -> str fails { std.json.Bad } {
+    exception_line("{\"exceptionDetails\":{\"text\":\"Uncaught\",\"exception\":$exception}}")?
+}
+
+test "a thrown value that is not an error is told in full" {
+    assert thrown_line("{\"type\":\"string\",\"value\":\"Card was charged twice\"}")? == "Uncaught Card was charged twice"
+    assert thrown_line("{\"type\":\"number\",\"value\":42,\"description\":\"42\"}")? == "Uncaught 42"
+    let object = "{\"type\":\"object\",\"description\":\"Object\",\"preview\":{\"properties\":[{\"name\":\"code\",\"value\":\"5\"}]}}"
+    assert thrown_line(object)? == "Uncaught {code: 5}"
+}
+
 priv fn logged(kind: str, args: str) -> Option<str> fails { std.json.Bad } {
     logged_line("{\"type\":\"$kind\",\"args\":[$args]}")?
 }
@@ -54,9 +65,11 @@ test "records the sample shop's coupon bug" {
         let session = browser.attach()?
         let recorder = Recorder.start(mut browser, session, shop.url())?
         settle(mut recorder, mut browser, 700)?
-        evaluate(mut recorder, mut browser, session, "document.querySelector('[data-testid=add-1]').click()")?
+        relive.sample.act(mut browser, session, "click document.querySelector('[data-testid=add-1]')")?
+        settle(mut recorder, mut browser, 400)?
         evaluate(mut recorder, mut browser, session, "code.value = 'OLD'; code.dispatchEvent(new Event('input', { bubbles: true }))")?
-        evaluate(mut recorder, mut browser, session, "document.querySelector('#apply').click()")?
+        relive.sample.act(mut browser, session, "click document.querySelector('#apply')")?
+        settle(mut recorder, mut browser, 400)?
         browser.send(session, "Page.close", "{}")?
         recorder.watch(mut browser)?
         let made = recorder.recording

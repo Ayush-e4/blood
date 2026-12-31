@@ -43,6 +43,8 @@ pub fn Recorder.start(mut b: relive.cdp.Browser, session: str, url: str) -> Reco
     b.call(session, "Fetch.enable", patterns)?
     recording.time_zone = read_text(mut b, session, "Intl.DateTimeFormat().resolvedOptions().timeZone")?
     recording.locale = read_text(mut b, session, "Intl.DateTimeFormat().resolvedOptions().locale")?
+    let languages = read_text(mut b, session, "navigator.languages.join()")?
+    recording.languages = [l.clone() for l in languages.split(",") if l != ""]
     recording.online = read_text(mut b, session, "String(navigator.onLine)")? != "false"
     let size = b.call(session, "Runtime.evaluate", "{\"returnByValue\":true,\"expression\":\"[innerWidth, innerHeight]\"}")?
     let pixels = std.json.Cursor.new(std.bytes.of_str(size)).field("result")?.field("value")?
@@ -102,13 +104,9 @@ pub fn Recorder.handle(mut r: Recorder, mut b: relive.cdp.Browser, event: relive
         "Page.javascriptDialogOpening" | "Page.javascriptDialogClosed" => {
             note_dialog(mut r.recording, event.method, event.body, r.now_ms())?
         }
-        "Runtime.exceptionThrown" => {
-            r.recording.errors.push(exception_line(event.body)?)
-            r.recording.last_error_ms = r.now_ms()
-        }
+        "Runtime.exceptionThrown" => r.recording.add_error(exception_line(event.body)?, r.now_ms()),
         "Runtime.consoleAPICalled" => if logged_line(event.body)? is .Some(line) {
-            r.recording.errors.push(move line)
-            r.recording.last_error_ms = r.now_ms()
+            r.recording.add_error(move line, r.now_ms())
         },
         "Target.detachedFromTarget" | "Inspector.detached" => { return false }
         _ => {}

@@ -8,7 +8,10 @@ priv fn ready(step: relive.recording.Step, still: bool) -> str {
     if step.is_typing() { return "$ENTER_EDITOR($target)" }
     let .Some(caret) = step.caret else { return "$FIND($target,$IN_PAGE,$still)" }
     let there = std.json.encode(caret)
-    "(async (el, inPage) => el?.isContentEditable ? $AIM(el, inPage, await $FIND(el,inPage,$still), $CARET(el, $there)) : $FIND(el,inPage,$still))($target,$IN_PAGE)"
+    // Such a click selects what is around it. Any other one ends where the mouse was released.
+    let inside = step.nth() > 1 || step.kind == "rightclick"
+    let event = if step.kind == "rightclick" { "contextmenu" } else { "click" }
+    "(async (el, inPage) => el?.isContentEditable ? $AIM(el, inPage, await $FIND(el,inPage,$still), $CARET(el, $there), '$event', $inside) : $FIND(el,inPage,$still))($target,$IN_PAGE)"
 }
 
 /// What macOS does itself for some keys with Cmd. Chrome has to be told.

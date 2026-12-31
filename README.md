@@ -38,8 +38,9 @@ opens it needs relive and Chrome, but not your server, database or code.
 | 4 | relive could not finish, for example because an element was not found. |
 
 The bug happened again if there were the same script errors, pop-ups said the same, and the page ended
-up the same. If an error came after the last thing you did, that error is the bug: relive then lists
-other differences on the page, but they do not change the exit code.
+up the same. If a new error came after the last thing you did, that error is the bug: relive then lists
+other differences on the page, but they do not change the exit code. An error that was already there
+before is not new.
 
 A recording may include logins and keys used in that session. Check it before posting it publicly.
 
@@ -66,13 +67,17 @@ python3 examples/cart/server.py
   detected
 - The final page is not compared if the tab is closed within about a quarter of a second of the last
   step
-- Dates, time zones and random numbers are not repeated inside workers
+- Dates, time zones, languages and random numbers are not repeated inside workers
 - Web components with a closed shadow root count as one element: a click inside is repeated in their
   middle, and typing inside is usually lost
 - In rich text editors, text or files dropped with the mouse, pasted files, and undo or formatting from
   Chrome's own menu are not repeated. Shortcuts such as Cmd+B only work if the replay runs on the same
   kind of system as the recording.
-- Frames that show another site are not recorded. In other frames, WebSockets are not repeated
+- Dragging, clicks with the middle mouse button and moving the mouse over something are not repeated, so
+  menus that only open under the mouse are not found
+- Frames that show another site are not recorded, and reach no server in a replay. In other frames,
+  WebSockets are not repeated, nor are random numbers if the frame is sandboxed
+- WebSockets of workers and requests of shared workers are not repeated
 - Server-sent events, file uploads and extra tabs are not recorded
 - Service workers are not installed, so bugs in offline modes and push messages cannot be recorded
 

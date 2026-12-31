@@ -4,7 +4,7 @@
 <style>body{font:16px system-ui;max-width:30rem;margin:3rem auto}button,input{font:inherit;padding:.3rem .7rem}[contenteditable]{border:1px solid;min-height:1.5rem;margin:.5rem 0}</style>
 <h1>Search</h1>
 <input id="box" placeholder="Search"> <button id="profile">Profile</button>
-<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button> <button id="rename">Rename</button> <button id="report">Report</button> <button id="tour">Tour</button> <button id="refresh">Refresh</button> <button id="greet">Greet</button> <button id="stock">Stock</button> <button id="share">Share</button> <button id="rate">Rate</button> <button id="folder">Folder</button> <button id="save">Save</button> <button id="send">Send</button> <button id="backup">Back up</button> <button id="offline">Use offline</button> <button id="more">More</button> <button id="letter">Letter</button>
+<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button> <button id="rename">Rename</button> <button id="report">Report</button> <button id="tour">Tour</button> <button id="refresh">Refresh</button> <button id="greet">Greet</button> <button id="stock">Stock</button> <button id="share">Share</button> <button id="rate">Rate</button> <button id="folder">Folder</button> <button id="save">Save</button> <button id="send">Send</button> <button id="backup">Back up</button> <button id="offline">Use offline</button> <button id="more">More</button> <button id="letter">Letter</button> <button id="photo">Photo</button> <button id="team">Team</button>
 <p id="out"></p>
 <div id="filter" contenteditable></div>
 <div id="memo" contenteditable><p>Buy <b>two</b> mugs</p><p>and a pen</p></div>
@@ -141,6 +141,7 @@ more.onclick = async () => {
     printer.style.left = time * 100 + "px";
     await new Promise((resolve) => { next.port1.onmessage = resolve; next.port2.postMessage(0); });
   }
+  printer.style.left = "20px";
 };
 // Bug 19: signing fails. The letter is edited in a frame inside a frame. As in some older editors, the
 // outer one gets its page written into it.
@@ -153,5 +154,40 @@ letter.onclick = () => {
   inner.getElementById("sign").onclick = () => {
     throw new Error("Cannot sign: " + inner.getElementById("paper").contentDocument.body.textContent);
   };
+};
+// Bug 20: a photo cannot be liked with a double click. Like many apps, it is only shown if no second
+// click follows. From the first click on, it never holds still.
+let shown = 0, showing;
+photo.onclick = () => {
+  photo.animate([{ translate: "0 -5px" }, { translate: "0 5px" }], { duration: 300, direction: "alternate", iterations: Infinity });
+  clearTimeout(showing);
+  showing = setTimeout(() => { out.textContent = "Shown " + ++shown; }, 1500);
+};
+photo.ondblclick = () => {
+  clearTimeout(showing);
+  throw new Error("Cannot like a photo that was shown " + shown + " times");
+};
+// Bug 21: removing people fails. The menu opens with a right click. Ctrl chooses several people, Shift
+// all between two. Each click draws all of them anew.
+team.onclick = () => {
+  const names = ["Ann", "Bo", "Cy", "Di"];
+  let chosen = [], last = 0;
+  const draw = () => {
+    out.innerHTML = names.map((name, i) => `<button name="${name}">${chosen.includes(i) ? "+" : ""}${name}</button>`).join("");
+    [...out.children].forEach((person, i) => {
+      person.onclick = ({ ctrlKey, shiftKey }) => {
+        if (shiftKey) chosen = names.map((_, at) => at).filter((at) => (at - i) * (at - last) <= 0);
+        else chosen = ctrlKey ? [...chosen, i] : [i];
+        last = i;
+        draw();
+      };
+      person.oncontextmenu = (event) => {
+        event.preventDefault();
+        out.insertAdjacentHTML("beforeend", '<p><button id="remove">Remove</button>');
+        remove.onclick = () => { throw new Error("Cannot remove " + chosen.map((at) => names[at]).join(", ")); };
+      };
+    });
+  };
+  draw();
 };
 </script>

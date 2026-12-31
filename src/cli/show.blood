@@ -2,8 +2,16 @@
 namespace relive.cli
 
 priv fn describe(step: relive.recording.Step) -> str {
+    let held = relive.recording.held_keys(step.held())
     match step.kind {
-        "click" => "click ${step.selector}",
+        // The first click of a double click may have put something else under the mouse.
+        "click" => if step.nth() > 1 { "${held}click ${step.selector} right after that" } else { "${held}click ${step.selector}" },
+        "clicks" => match step.nth() {
+            2 => "${held}double-click ${step.selector}",
+            3 => "${held}triple-click ${step.selector}",
+            _ => "${held}click ${step.selector} x${step.nth()}",
+        },
+        "rightclick" => "${held}right-click ${step.selector}",
         "input" => "type ${std.json.encode(step.value)} in ${step.selector}",
         "type" => "type ${step.value} in ${step.selector}",
         "select" => "choose ${std.json.encode(step.value)} in ${step.selector}",

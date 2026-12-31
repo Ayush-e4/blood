@@ -69,8 +69,7 @@ test "keeps what the page showed before its tab was closed" {
         let session = browser.attach()?
         let recorder = Recorder.start(mut browser, session, shop.url())?
         use_for(mut recorder, mut browser, 700)?
-        let click = "{\"expression\":\"document.querySelector('[data-testid=add-1]').click()\"}"
-        browser.send(session, "Runtime.evaluate", click)?
+        relive.sample.act(mut browser, session, "click document.querySelector('[data-testid=add-1]')")?
         use_for(mut recorder, mut browser, 700)?
         browser.send(session, "Page.close", "{}")?
         recorder.watch(mut browser)?

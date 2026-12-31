@@ -17,6 +17,21 @@ test "lists steps, replies and errors" {
     assert text.ends_with("Errors:\n  none\n")
 }
 
+test "describes all kinds of clicks in plain words" {
+    let r = relive.recording.Recording.new("http://localhost:3000/")
+    let clicks: Vec<(str, str, u64, u64)> = [
+        ("click", "#a", 1, 0), ("click", "#a", 2, 0), ("click", "#b", 1, relive.recording.CONTROL + relive.recording.SHIFT),
+        ("rightclick", "#c", 1, 0), ("click", "#d", 1, 0), ("click", "#e", 2, 0),
+    ]
+    for (kind, selector, count, held) in clicks {
+        r.steps.push(relive.recording.Step {
+            kind: kind.clone(), selector: selector.clone(), value: "", at_ms: 1, count: .Some(count), modifiers: .Some(held),
+        })
+    }
+    assert summary(r).contains(
+        "Steps:\n  1. double-click #a\n  2. Ctrl+Shift+click #b\n  3. right-click #c\n  4. click #d\n  5. click #e right after that\n")
+}
+
 test "adds http to a bare address only" {
     assert full_url("localhost:3000") == "http://localhost:3000"
     assert full_url("https://a.test/") == "https://a.test/"

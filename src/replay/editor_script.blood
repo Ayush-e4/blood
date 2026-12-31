@@ -24,7 +24,7 @@ pub const CARET: str = r#"((el, { anchor, focus }) => {
     return offset <= size ? [node, offset] : null;
   };
   return {
-    editor, end: () => place(focus),
+    editor, start: () => place(anchor), end: () => place(focus),
     // Leaves the selection alone if it is right, because editors notice every change.
     select: () => {
       const from = place(anchor), to = place(focus), now = editor.getRootNode().getSelection();
@@ -37,21 +37,25 @@ pub const CARET: str = r#"((el, { anchor, focus }) => {
 
 /// Called with an element, `IN_PAGE`, its middle and what `CARET` returned. Returns where to click so
 /// that the caret lands in its recorded place, or the middle. Fonts differ between computers, so the
-/// place is looked up in the text. The click then also selects what was selected, such as a word.
-pub const AIM: str = r#"((el, inPage, middle, { editor, end, select }) => {
+/// place is looked up in the text. `event` is what the click causes. It then also selects what was
+/// selected, such as a word. With `inside`, it goes to the middle of that, as a double click does.
+pub const AIM: str = r#"((el, inPage, middle, { editor, start, end, select }, event, inside) => {
   if (!middle) return null;
-  el.ownerDocument.defaultView.addEventListener("click", select, { capture: true, once: true });
-  const [node, offset] = end() ?? [];
-  if (!node) return middle;
+  el.ownerDocument.defaultView.addEventListener(event, select, { capture: true, once: true });
+  const to = end(), [node, offset] = (inside ? start() : to) ?? [];
+  if (!node || !to) return middle;
   const range = el.ownerDocument.createRange();
   range.setStart(node, offset);
+  range.setEnd(...to);
+  if (range.collapsed) range.setEnd(node, offset); // Selected backwards.
   const around = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
   around.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
   const next = node.childNodes[offset];
-  const box = range.getClientRects()[0] ?? (next?.nodeType === Node.ELEMENT_NODE ? next : around).getBoundingClientRect();
+  const text = [...range.getClientRects()].find((part) => part.width);
+  const box = text ?? range.getClientRects()[0] ?? (next?.nodeType === Node.ELEMENT_NODE ? next : around).getBoundingClientRect();
   const y = box.y + box.height / 2;
   // At the edge of the element, a neighbor may be in the way.
-  const x = [box.x, box.x - 1, box.x + 1].find((x) => el.contains(editor.getRootNode().elementFromPoint(x, y)));
+  const x = (text ? [box.x + box.width / 2] : [box.x, box.x - 1, box.x + 1]).find((x) => el.contains(editor.getRootNode().elementFromPoint(x, y)));
   return x === undefined ? middle : inPage(el, { x, y });
 })"#
 

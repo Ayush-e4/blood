@@ -164,3 +164,12 @@ test "does not trust ids that React has counted" {
         ]
     }
 }
+
+@tag("chrome") @timeout(ms: 60000)
+test "clicks that the page makes itself are not steps" {
+    provide { std.sys.Host } {
+        let steps = steps_on(r#"document.body.innerHTML = "<button id=save>Save</button><a id=file hidden>File</a>";
+          save.onclick = () => { file.click(); setTimeout(() => file.click(), 100); };"#, ["save", "save"], [])?
+        assert steps == ["click [id=\"save\"]", "click [id=\"save\"]"]
+    }
+}
