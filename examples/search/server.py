@@ -41,6 +41,10 @@ class Search(http.server.BaseHTTPRequestHandler):
             answer = {"total": 2}
         self.reply("application/json", json.dumps(answer).encode())
 
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.reply("application/json", b'{"stars": 1}')
+
     def reply(self, kind, body, cookies=(), pause=0):
         self.send_response(200)
         self.send_header("Content-Type", kind)

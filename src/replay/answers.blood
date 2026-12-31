@@ -25,14 +25,14 @@ pub fn Answers.new(move responses: Vec<relive.recording.Response>, started_wall_
 }
 
 /// The index of the reply for a request. A request that was not recorded gets the reply of one
-/// that differs only by the time it was sent.
+/// that differs only by the time it was sent or by a random mark.
 pub fn Answers.pick(mut a: Answers, method: str, url: str, post_data: str) -> Option<u64> {
     let found = a.first_free { r => r.method == method && r.url == url && r.post_data == post_data }
     if found is .None {
         let now = a.started_wall_ms
-        let (address, body) = (without_times(url, now), without_times(post_data, now))
+        let (address, body) = (lasting_part(url, now), lasting_part(post_data, now))
         found = a.first_free { r =>
-            r.method == method && without_times(r.url, now) == address && without_times(r.post_data, now) == body
+            r.method == method && lasting_part(r.url, now) == address && lasting_part(r.post_data, now) == body
         }
     }
     if found is .Some(i) {

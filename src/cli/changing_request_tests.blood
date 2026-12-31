@@ -1,0 +1,20 @@
+/// Requests that are different every time they are sent.
+namespace relive.cli
+
+@tag("chrome") @timeout(ms: 60000)
+test "requests that contain the current time still get their replies" {
+    provide { std.sys.Host } {
+        let text = search_bug(["refresh.click()"], 150)?
+        assert !text.contains("no reply for")
+        assert text.contains("Same bug again: Error: Refreshed to late")
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "forms and addresses with random marks still get their replies" {
+    provide { std.sys.Host } {
+        let text = search_bug(["rate.click()"], 150)?
+        assert !text.contains("no reply for")
+        assert text.contains("Same bug again: Error: Rated 1 instead of 5")
+    }
+}
