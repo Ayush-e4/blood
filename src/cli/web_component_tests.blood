@@ -8,7 +8,7 @@ priv fn ticket_bug() -> Vec<str> {
     [
         "{ $order; $name; input.value = 'Ada'; input.dispatchEvent(new Event('input', { bubbles: true, composed: true })) }",
         "{ $order; const seat = order.querySelector('select'); seat.value = 'Balcony'; seat.dispatchEvent(new Event('input', { bubbles: true, composed: true })) }",
-        "document.querySelector('ticket-order').shadowRoot.querySelector('button').click()",
+        "click document.querySelector('ticket-order').shadowRoot.querySelector('button')",
         "{ $order; $name; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true })) }",
     ]
 }
