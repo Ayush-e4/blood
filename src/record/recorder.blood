@@ -103,6 +103,10 @@ pub fn Recorder.handle(mut r: Recorder, mut b: relive.cdp.Browser, event: relive
             r.recording.errors.push(exception_line(event.body)?)
             r.recording.last_error_ms = r.now_ms()
         }
+        "Runtime.consoleAPICalled" => if logged_line(event.body)? is .Some(line) {
+            r.recording.errors.push(move line)
+            r.recording.last_error_ms = r.now_ms()
+        },
         "Target.detachedFromTarget" | "Inspector.detached" => { return false }
         _ => {}
     }

@@ -15,3 +15,18 @@ pub fn exception_line(params: str) -> str fails { std.json.Bad } {
     }
     first_line(details.str_or("text", "unknown error")?)
 }
+
+/// Reads a `Runtime.consoleAPICalled` event. Gives the error in it if the page logged one with
+/// `console.error`. Vue and Angular catch what an app throws and only log it, so nothing else tells
+/// that something went wrong. Plain text does not count, because apps log much that is not a bug.
+pub fn logged_line(params: str) -> Option<str> fails { std.json.Bad } {
+    let event = std.json.Cursor.new(std.bytes.of_str(params))
+    if event.str_or("type", "")? != "error" { return .None }
+    let args = event.field("args")?
+    while args.next_elem()? is .Some(arg) {
+        if arg.str_or("subtype", "")? != "error" { continue }
+        let description = arg.str_or("description", "")?
+        if !description.is_empty() { return .Some(first_line(description)) }
+    }
+    .None
+}
