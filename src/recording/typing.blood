@@ -38,6 +38,22 @@ pub fn Step.is_command(s: Step) -> bool { s.kind == "key" && (s.value == "Enter"
 /// Whether the key is named after the one character it writes.
 priv fn is_letter(name: str) -> bool { name != "" && std.text.decode_char(name, 0).len == name.len() }
 
+/// Whether this is a click, with any mouse button.
+pub fn Step.is_click(s: Step) -> bool { s.kind == "click" || s.kind == "rightclick" }
+
+/// Which one it is of several quick clicks.
+pub fn Step.nth(s: Step) -> u64 { s.count ?? 1 }
+
+/// The keys held during a click.
+pub fn Step.held(s: Step) -> u64 { s.modifiers ?? 0 }
+
+/// Whether this click makes one double or triple click with what came before.
+pub fn Step.goes_on(s: Step, before: Step) -> bool {
+    let started = before.kind == "clicks" || (before.kind == "click" && before.nth() == 1)
+    let next = started && s.kind == "click" && s.nth() == before.nth() + 1
+    next && before.selector == s.selector && before.held() == s.held()
+}
+
 /// The text a key press writes, or empty if it does something else.
 pub fn Step.key_text(s: Step) -> str {
     let .Some(key) = s.key else { return "" }
@@ -46,13 +62,18 @@ pub fn Step.key_text(s: Step) -> str {
     if is_letter(s.value) { s.value.clone() } else { "" }
 }
 
-/// The key with the ones held with it, such as `Ctrl+B`.
-priv fn key_name(s: Step) -> str {
-    let held = if s.key is .Some(key) { key.modifiers } else { 0 }
+/// The keys held, such as `Ctrl+Shift+`.
+pub fn held_keys(held: u64) -> str {
     let out = ""
     for (name, bit) in [("Ctrl", CONTROL), ("Alt", ALT), ("Meta", META), ("Shift", SHIFT)] {
         if held / bit % 2 == 1 { out.push("$name+") }
     }
+    out
+}
+
+/// The key with the ones held with it, such as `Ctrl+B`.
+priv fn key_name(s: Step) -> str {
+    let out = held_keys(if s.key is .Some(key) { key.modifiers } else { 0 })
     out.push(if s.value == " " { "Space" } else if is_letter(s.value) { std.text.ascii_upper_str(s.value) } else { s.value.clone() })
     out
 }

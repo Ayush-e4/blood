@@ -69,3 +69,22 @@ test "typing in an editor is one readable action, and recordings without it stil
         assert std.json.encode(load("/bug.relive")?) == std.json.encode(r)
     }
 }
+
+priv fn clicked(selector: str, nth: u64) -> Step {
+    Step { kind: "click", selector: selector.clone(), value: "", at_ms: 1, count: if nth > 1 { .Some(nth) } else { .None } }
+}
+
+test "quick clicks in one place are one action, other clicks are not" {
+    let r = Recording.new("http://localhost/")
+    r.steps = [
+        clicked("#a", 1), clicked("#a", 2), clicked("#a", 1), clicked("#a", 1), clicked("#a", 2), clicked("#a", 3),
+        // The first click has put something else there.
+        clicked("#b", 1), clicked("#c", 2), clicked("#c", 3),
+    ]
+    let actions = r.actions()
+    assert ["${a.kind} ${a.selector} ${a.nth()}" for a in actions] == [
+        "clicks #a 2", "click #a 1", "clicks #a 3", "click #b 1", "click #c 2", "click #c 3",
+    ]
+    assert std.json.encode(clicked("#a", 1)) == "{\"kind\":\"click\",\"selector\":\"#a\",\"value\":\"\",\"at_ms\":1}"
+    assert std.json.decode<Step>(std.json.encode(clicked("#a", 2)))?.nth() == 2
+}
