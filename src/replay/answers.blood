@@ -12,14 +12,19 @@ pub struct Answers {
     pub missing_in_time: Option<u64>
     /// Requests waiting for their moment.
     priv waiting: Vec<Waiting>
-    /// Network ids of requests whose replies were sent, but have not reached the page yet.
-    priv arriving: Vec<str>
+    /// Replies that were sent, but have not reached the page yet.
+    priv arriving: Vec<Arriving>
     /// Replies before this one are no longer expected to be asked for.
     priv expected_from: u64
 }
 
 priv struct Waiting {
     request: str
+    network: str
+    reply: u64
+}
+
+priv struct Arriving {
     network: str
     reply: u64
 }
@@ -105,15 +110,16 @@ pub fn Answers.ask(mut a: Answers, mut b: relive.cdp.Browser, session: str, para
 }
 
 /// The next request to answer. Replies keep their recorded order, their recorded time and their
-/// side of each step. `hurry` ignores the time and the step.
-pub fn Answers.take_due(mut a: Answers, step: u64, now_ms: u64, hurry: bool) -> Option<Waiting> {
+/// side of each step, and come after the socket messages that they followed. `hurry` ignores all but
+/// the order of replies.
+pub fn Answers.take_due(mut a: Answers, s: Sockets, step: u64, now_ms: u64, hurry: bool) -> Option<Waiting> {
     if a.waiting.is_empty() { return .None }
     let first = 0
     for i in 1..a.waiting.len() {
         if a.waiting[i].reply < a.waiting[first].reply { first = i }
     }
     let reply = a.responses[a.waiting[first].reply]
-    if !hurry && (reply.after_step > step || reply.at_ms > now_ms) { return .None }
+    if !hurry && (reply.after_step > step || reply.at_ms > now_ms || s.behind(reply.at_ms)) { return .None }
     (try a.waiting.remove(first)).ok()
 }
 
@@ -123,7 +129,14 @@ pub fn Answers.arrived(mut a: Answers, params: str) fails { std.json.Bad } {
 }
 
 priv fn Answers.forget(mut a: Answers, network: str) {
-    a.arriving = [id.clone() for id in a.arriving if id != network]
+    a.arriving = [w.clone() for w in a.arriving if w.network != network]
+}
+
+/// Whether the page has asked for a reply from before `at_ms` that has not reached it yet.
+pub fn Answers.pending(a: Answers, at_ms: u64) -> bool {
+    for w in a.waiting { if a.responses[w.reply].at_ms < at_ms { return true } }
+    for w in a.arriving { if a.responses[w.reply].at_ms < at_ms { return true } }
+    false
 }
 
 /// Whether the page has yet to ask for or be sent something it had before the next step when recorded.
@@ -144,10 +157,10 @@ pub fn Answers.give_up(mut a: Answers, step: u64) {
 }
 
 /// Sends the replies that are due.
-pub fn Answers.send_due(mut a: Answers, mut b: relive.cdp.Browser, session: str, step: u64, now_ms: u64, hurry: bool)
+pub fn Answers.send_due(mut a: Answers, mut b: relive.cdp.Browser, session: str, s: Sockets, now_ms: u64, hurry: bool)
     fails { relive.cdp.Error } {
-    while a.take_due(step, now_ms, hurry) is .Some(due) {
-        if due.network != "" { a.arriving.push(due.network.clone()) }
+    while a.take_due(s, s.step, now_ms, hurry) is .Some(due) {
+        if due.network != "" { a.arriving.push(Arriving { network: due.network.clone(), reply: due.reply }) }
         let saved = a.responses[due.reply]
         if saved.failed {
             refuse(mut b, session, due.request)?

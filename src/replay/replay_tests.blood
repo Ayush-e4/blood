@@ -42,7 +42,7 @@ priv fn wait_for(mut a: Answers, url: str) {
 }
 
 priv fn due(mut a: Answers, step: u64, now_ms: u64, hurry: bool) -> str {
-    match a.take_due(step, now_ms, hurry) {
+    match a.take_due(Sockets.new([]), step, now_ms, hurry) {
         .Some(found) => found.request
         .None => ""
     }
@@ -73,9 +73,9 @@ test "a slow page is behind until it asks, or until relive gives up" {
 
 test "a reply is on its way until Chrome reports its arrival" {
     let a = Answers.new([])
-    a.arriving = ["7.1", "7.2"]
+    a.arriving = [Arriving { network: "7.1", reply: 0 }, Arriving { network: "7.2", reply: 0 }]
     a.arrived("{\"requestId\":\"7.1\"}")?
-    assert a.arriving == ["7.2"]
+    assert [w.network.clone() for w in a.arriving] == ["7.2"]
     a.arrived("{\"requestId\":\"7.2\"}")?
     assert a.arriving.is_empty()
 }
