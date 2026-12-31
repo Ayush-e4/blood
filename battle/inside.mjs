@@ -1,24 +1,30 @@
-// Runs in the container: `record APP`, `speed APP` or `replay COUNT`. Prints one JSON object as its
-// last line.
+// Runs in the container: `record APP`, `prepare APP`, `speed APP [SERVER...]` or `replay COUNT`.
+// Prints one JSON object as its last line.
 import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { relive } from "./launch.mjs";
+import { switchboard } from "./servers.mjs";
 import { measure } from "./speed.mjs";
 import { find_user, sleep } from "./user.mjs";
 
 const FILE = "/out/bug.relive";
-const [task, detail] = process.argv.slice(2);
+const [task, detail, ...servers] = process.argv.slice(2);
 
 const load_app = async () => (await import(`./apps/${detail}.mjs`)).default;
 
-async function record() {
-  const app = await load_app();
+/** Waits until the app runs, then sets it up. */
+async function prepare(app) {
   const url = `http://localhost:${app.port}`;
   for (const end = Date.now() + 120_000; ; await sleep(500)) {
     if (await fetch(url).then((r) => r.status < 500, () => false)) break;
     if (Date.now() > end) throw new Error("the app did not start in 2 minutes");
   }
   await app.prepare?.(url);
-  const run = relive(["record", url + (app.path ?? "/"), FILE], { ACT_AS_USER: "1" });
+}
+
+async function record() {
+  const app = await load_app();
+  await prepare(app);
+  const run = relive(["record", `http://localhost:${app.port}` + (app.path ?? "/"), FILE], { ACT_AS_USER: "1" });
   let user;
   try {
     user = await find_user(run.folder);
@@ -49,7 +55,15 @@ async function replay() {
   return runs;
 }
 
-const tasks = { record, replay, speed: async () => measure(await load_app()) };
+/** With servers, every visit goes to the next one. They must be prepared. */
+async function speed() {
+  const app = await load_app();
+  if (!servers.length) return measure(app);
+  const lead_to = await switchboard(app.port);
+  return measure(app, servers.map((server) => () => lead_to(server)));
+}
+
+const tasks = { record, replay, speed, prepare: async () => { await prepare(await load_app()); return {}; } };
 
 let answer, code = 0;
 try {

@@ -7,7 +7,8 @@ import { chrome, flags_of, relive } from "./launch.mjs";
 import { User, find_user } from "./user.mjs";
 
 /** The first pairs do not count, because everything is still cold. */
-const TIME = 30_000, COLD_PAIRS = 2, FEWEST_PAIRS = COLD_PAIRS + 3;
+const TIME = 30_000, COLD_PAIRS = 2;
+export const FEWEST_PAIRS = COLD_PAIRS + 3;
 /** Opens nothing, so that the user can get ready first. relive takes it as an address because of the "://". */
 const BLANK = "about:blank#://";
 
@@ -110,8 +111,9 @@ function compare(pairs, pick) {
     added: middle(added), low: added[drop], high: added.at(-1 - drop) };
 }
 
-/** Visits the app by turns in two Chromes that are open side by side. relive records one of them. */
-async function visit_in_turns(app) {
+/** Visits the app by turns in two Chromes that are open side by side. relive records one of them.
+ * `fresh` has a function for each visit that leads to an unused server, if the app needs that. */
+async function visit_in_turns(app, fresh) {
   const file = "/tmp/speed.relive", pairs = [];
   const recording = relive(["record", BLANK, file], { ACT_AS_USER: "1" });
   let other;
@@ -120,11 +122,16 @@ async function visit_in_turns(app) {
     const recorded = await get_ready(recording, BLANK);
     other = chrome(flags_of(recording.folder));
     const plain = await get_ready(other, "about:blank");
-    for (let pair_ms = 0; pairs.length < FEWEST_PAIRS || Date.now() + pair_ms / 2 < began + TIME;) {
+    const visit = (user) => {
+      fresh?.shift()();
+      return user.visit(app);
+    };
+    const time_left = (pair_ms) => !fresh && Date.now() + pair_ms / 2 < began + TIME;
+    for (let pair_ms = 0; pairs.length < FEWEST_PAIRS || time_left(pair_ms);) {
       const pair_began = Date.now();
       // Always in this order. A Chrome that has just closed the app opens it more slowly, so both must
       // have rested for as long.
-      pairs.push({ plain: await plain.visit(app), recorded: await recorded.visit(app) });
+      pairs.push({ plain: await visit(plain), recorded: await visit(recorded) });
       pair_ms = Date.now() - pair_began;
     }
     await recorded.leave();
@@ -143,9 +150,9 @@ async function visit_in_turns(app) {
   return pairs.slice(COLD_PAIRS);
 }
 
-export async function measure(app) {
+export async function measure(app, fresh) {
   const machine_load = [loadavg()[0]];
-  const pairs = await visit_in_turns(app);
+  const pairs = await visit_in_turns(app, fresh);
   machine_load.push(loadavg()[0]);
   // Some actions change nothing on the page, such as a click into a field.
   const seen = Object.keys(pairs[0].plain.reactions)
