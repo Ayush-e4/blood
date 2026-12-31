@@ -1,9 +1,7 @@
 namespace relive.record
 
-priv const ASK: str = "[Math.random(), crypto.randomUUID(), crypto.getRandomValues(new Uint8Array(4)).join()].join(' ')"
-
-/// Loads the sample shop twice and returns the random values each load gets.
-priv fn two_loads(url: str, seed: u64) -> Vec<str>
+/// Loads the page once for each question, and returns the answers.
+priv fn ask_pages(url: str, seed: u64, by_place: bool, questions: Vec<str>) -> Vec<str>
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
     fails { relive.cdp.Error, std.json.Bad, std.sys.IoError } {
     let profile = relive.cdp.make_profile()?
@@ -11,31 +9,158 @@ priv fn two_loads(url: str, seed: u64) -> Vec<str>
     let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile, true)?
     defer browser.close()
     let session = browser.attach()?
-    let random = std.json.encode(relive.recording.random_script(seed))
+    let random = std.json.encode(relive.recording.random_script(seed, by_place))
     browser.call(session, "Page.enable", "{}")?
+    browser.call(session, "Runtime.enable", "{}")?
     browser.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$random}")?
     let seen: Vec<str> = []
-    for _ in 0..2 {
+    for question in questions {
         browser.call(session, "Page.navigate", "{\"url\":${std.json.encode(url)}}")?
         while browser.next_event(500_000_000)? is .Some(_) {}
-        let reply = browser.call(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(ASK)}}")?
+        // Named, so that it counts as the app's own code.
+        let script = std.json.encode("$question\n//# sourceURL=app.js")
+        let reply = browser.call(session, "Runtime.evaluate", "{\"awaitPromise\":true,\"expression\":$script}")?
         seen.push(std.json.Cursor.new(std.bytes.of_str(reply)).field("result")?.str_or("value", "")?)
     }
     seen
 }
+
+priv const ASK: str = "[Math.random(), crypto.randomUUID(), crypto.getRandomValues(new Uint8Array(4)).join()].join(' ')"
 
 @tag("chrome") @timeout(ms: 60000)
 test "random numbers repeat for a seed but differ between loads" {
     provide { std.sys.Host } {
         let shop = relive.sample.Sample.open("cart")?
         defer shop.close()
-        let first = two_loads(shop.url(), 7)?
-        let again = two_loads(shop.url(), 7)?
-        let other = two_loads(shop.url(), 8)?
+        let first = ask_pages(shop.url(), 7, true, [ASK, ASK])?
+        let again = ask_pages(shop.url(), 7, true, [ASK, ASK])?
+        let other = ask_pages(shop.url(), 8, true, [ASK])?
         assert first[0].len() > 40
         assert first[0] == again[0]
         assert first[1] == again[1]
         assert first[0] != first[1]
         assert first[0] != other[0]
+    }
+}
+
+/// Two parts of an app that share a helper. `order` runs EXTRA times before `tip`.
+priv const APP: str = r#"(() => {
+  const id = () => [Math.random(), crypto.randomUUID(), crypto.getRandomValues(new Uint8Array(8)).join()];
+  const order = () => id(), tip = () => id();
+  const made = Array.from({ length: EXTRA }, order), shown = tip();
+  const all = [...made, order(), shown, tip()].flat();
+  return new Set(all).size === all.length ? shown.join(" ") : "the same twice";
+})()"#
+
+@tag("chrome") @timeout(ms: 60000)
+test "extra random numbers in one place do not change those in another" {
+    provide { std.sys.Host } {
+        let shop = relive.sample.Sample.open("cart")?
+        defer shop.close()
+        let none = ask_pages(shop.url(), 7, true, [APP.replace("EXTRA", "0")])?
+        let some = ask_pages(shop.url(), 7, true, [APP.replace("EXTRA", "3")])?
+        assert none[0].len() > 40
+        assert none[0] == some[0]
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "recordings of older versions get the numbers they had" {
+    provide { std.sys.Host } {
+        let ask = "[Math.random(), Math.random(), crypto.getRandomValues(new Uint8Array(4)).join()].join(' ')"
+        let seen = ask_pages("about:blank", 7, false, [ask])?
+        assert seen[0] == "0.592822612640959 0.6438991083760647 72,78,157,107"
+    }
+}
+
+/// An app with its own settings for stacks. Lists what it notices, so the answer should be `[]`.
+priv const NOSY: str = r#"(() => {
+  const seen = [], draw = () => { Math.random(); crypto.randomUUID(); };
+  const look = (when) => {
+    const before = JSON.stringify(Object.getOwnPropertyDescriptors(Error));
+    draw();
+    if (JSON.stringify(Object.getOwnPropertyDescriptors(Error)) !== before) seen.push(when);
+  };
+  look("normal");
+  Error.prepareStackTrace = () => { seen.push("called"); return "mine"; };
+  look("own format");
+  if (new Error().stack !== "mine" || seen.pop() !== "called") seen.push("format lost");
+  Error.prepareStackTrace = () => String(Math.random());
+  if (!(Number(new Error().stack) > 0)) seen.push("no number while formatting");
+  delete Error.prepareStackTrace;
+  Error.stackTraceLimit = 0;
+  look("no stacks");
+  delete Error.stackTraceLimit;
+  look("no limit");
+  Object.defineProperty(Error, "stackTraceLimit", { get() { seen.push("read"); return 5; }, configurable: true });
+  draw();
+  delete Error.stackTraceLimit;
+  Error.stackTraceLimit = 10;
+  let deep = 0;
+  const fall = () => { draw(); fall(); };
+  for (let i = 0; i < 50; i++) try { fall(); } catch { deep++; }
+  if (deep !== 50) seen.push("endless calls did not fail");
+  look("after endless calls");
+  if (Error.stackTraceLimit !== 10 || "prepareStackTrace" in Error) seen.push("settings lost");
+  Object.freeze(Error);
+  look("frozen");
+  return JSON.stringify(seen);
+})()"#
+
+@tag("chrome") @timeout(ms: 60000)
+test "the app's own settings for stacks are kept and never used" {
+    provide { std.sys.Host } {
+        let shop = relive.sample.Sample.open("cart")?
+        defer shop.close()
+        assert ask_pages(shop.url(), 7, true, [NOSY])? == ["[]"]
+    }
+}
+
+/// Draws more numbers than places are told apart for.
+priv const MANY: str = r#"(() => {
+  const a = () => Math.random(), b = () => Math.random(), all = [];
+  for (let i = 0; i < 10000; i++) all.push(a(), b());
+  return new Set(all).size + " " + all.at(-1);
+})()"#
+
+@tag("chrome") @timeout(ms: 60000)
+test "a page that draws very many numbers still gets different ones that repeat" {
+    provide { std.sys.Host } {
+        let shop = relive.sample.Sample.open("cart")?
+        defer shop.close()
+        let seen = ask_pages(shop.url(), 7, true, [MANY])?
+        assert seen[0].starts_with("20000 0.")
+        assert ask_pages(shop.url(), 7, true, [MANY])? == seen
+    }
+}
+
+/// Two frames of the same address, of which one is loaded twice.
+priv const FRAMES: str = r#"(async () => {
+  const open = (frame) => new Promise((done) => { frame.onload = () => done(frame.contentWindow); });
+  const ask = (page) => [page.Math.random(), page.crypto.randomUUID()].join(" ");
+  const add = () => {
+    const frame = document.createElement("iframe");
+    const opened = open(frame);
+    frame.src = "/?frame";
+    document.body.append(frame);
+    return opened;
+  };
+  const [one, two] = [await add(), await add()];
+  const all = [ask(one), ask(two)], again = open(document.querySelector("iframe"));
+  one.location.reload();
+  all.push(ask(await again));
+  return new Set(all).size + " " + all.join(" ");
+})()"#
+
+@tag("chrome") @timeout(ms: 60000)
+test "random numbers in frames repeat, and differ between frames and loads" {
+    provide { std.sys.Host } {
+        let shop = relive.sample.Sample.open("cart")?
+        defer shop.close()
+        let seen = ask_pages(shop.url(), 7, true, [FRAMES, ASK])?
+        assert seen[0].starts_with("3 0.")
+        assert ask_pages(shop.url(), 7, true, [FRAMES, ASK])? == seen
+        // The page's own numbers do not depend on how many frames it had.
+        assert ask_pages(shop.url(), 7, true, ["", ASK])?[1] == seen[1]
     }
 }
