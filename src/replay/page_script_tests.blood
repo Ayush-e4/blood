@@ -42,3 +42,22 @@ test "looks elements up in the document and inside shadow roots" {
         assert found(mut browser, session, "#closed >>> b")? == "none"
     }
 }
+
+@tag("chrome") @timeout(ms: 60000)
+test "an element that moves is not ready for a click" {
+    provide { std.sys.Host } {
+        let profile = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move profile)
+        let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile.path(), true)?
+        defer browser.close()
+        let session = browser.attach()?
+        let page = r#"document.body.innerHTML = "<button id=calm>a</button><button id=busy style='position:absolute'>b</button>";
+          setInterval(() => { busy.style.left = (parseInt(busy.style.left || 0) + 7) % 500 + "px"; }, 1);"#
+        browser.call(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(page)}}")?
+        for (target, still, expected) in [("calm", true, "object"), ("busy", false, "object"), ("busy", true, "null")] {
+            let script = std.json.encode("$FIND($target,$still).then((found) => found ? typeof found : 'null')")
+            let reply = browser.call(session, "Runtime.evaluate", "{\"awaitPromise\":true,\"expression\":$script}")?
+            assert std.json.Cursor.new(std.bytes.of_str(reply)).field("result")?.str_or("value", "")? == expected
+        }
+    }
+}

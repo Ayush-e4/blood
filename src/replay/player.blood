@@ -180,13 +180,13 @@ priv fn evaluate(mut p: Player, mut b: relive.cdp.Browser, script: str) -> Optio
 /// The script that gives the element for `selector`.
 priv fn element(selector: str) -> str { "$LOOK_UP(${std.json.encode(selector)})" }
 
-/// Waits for the element to appear.
-priv fn find(mut p: Player, mut b: relive.cdp.Browser, selector: str) -> Point
+/// Waits for the element to appear and, if it must be `still`, to stop moving. Some never do.
+priv fn find(mut p: Player, mut b: relive.cdp.Browser, selector: str, still: bool) -> Point
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     let began = std.sys.Clock.now()
     p.hurry = false
     while std.sys.Clock.now() - began < FIND_LIMIT {
-        if evaluate(mut p, mut b, "$FIND(${element(selector)})")? is .Some(found) {
+        if evaluate(mut p, mut b, "$FIND(${element(selector)},${still && !p.hurry})")? is .Some(found) {
             let point = std.json.Cursor.new(std.bytes.of_str(found))
             p.hurry = false
             return Point { x: point.f64_or("x", 0.0)?, y: point.f64_or("y", 0.0)? }
@@ -221,7 +221,7 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
         evaluate(mut p, mut b, "$DONE_TYPING(${element(p.typing_in)})")?
         p.typing_in = ""
     }
-    let point = find(mut p, mut b, step.selector)?
+    let point = find(mut p, mut b, step.selector, step.kind == "click")?
     let target = element(step.selector)
     p.lag_ms += p.now_ms() - step.at_ms
     match step.kind {
