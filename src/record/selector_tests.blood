@@ -151,3 +151,16 @@ test "a click in a closed shadow root is a click on its host" {
         assert steps == ["click [id=\"door\"]"]
     }
 }
+
+@tag("chrome") @timeout(ms: 60000)
+test "does not trust ids that React has counted" {
+    provide { std.sys.Host } {
+        let page = "document.body.innerHTML = '<button id=\":r1a:\">a</button><button id=\"react-aria-_r_2_\" aria-label=Menu>b</button><button id=\"user_role_1\">c</button>'"
+        let steps = steps_on(page, ["document.body.children[0]", "document.body.children[1]", "document.body.children[2]"], [])?
+        assert steps == [
+            "click html > body:nth-of-type(1) > button:nth-of-type(1)",
+            "click [aria-label=\"Menu\"]",
+            "click [id=\"user_role_1\"]",
+        ]
+    }
+}
