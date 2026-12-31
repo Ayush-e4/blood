@@ -10,6 +10,37 @@ node battle/run.mjs sample-cart --replays=5      # one app, fewer replays
 
 You need Docker and Node 22 or newer. Results and recordings go to `build/battle/<app>/`.
 
+## Results
+
+First batch, 31 December 2026, on Linux with 12 processor cores. **All 200 replays showed the recorded
+bug.** Two apps were tested at a time and the computer had other work to do, so the slowdowns are rough.
+
+| App | Kind of app | Replays | Replay time | File | Memory | Page load | Recording adds |
+|---|---|---|---|---|---|---|---|
+| Aspire dashboard | Blazor | 20/20 | 1.2 s | 1.4 MB | 9 MB | 101 ms | 21 ms |
+| Gitea | Go templates, Vue | 20/20 | 4.8 s | 4.1 MB | 20 MB | 69 ms | 46 ms |
+| Kanboard | PHP, full page loads | 20/20 | 4.1 s | 3.3 MB | 18 MB | 75 ms | 50 ms |
+| Keycloak | React, separate login page | 20/20 | 6.5 s | 11.8 MB | 41 MB | 215 ms | 82 ms |
+| Livebook | Phoenix LiveView | 20/20 | 2.6 s | 3.4 MB | 19 MB | 129 ms | 67 ms |
+| Mealie | Nuxt, Vuetify | 20/20 | 5.7 s | 4.7 MB | 22 MB | 701 ms | 118 ms |
+| Memos | React, protobuf replies | 20/20 | 5.6 s | 9.3 MB | 36 MB | 125 ms | 70 ms |
+| Qdrant | React | 20/20 | 2.3 s | 7.8 MB | 48 MB | 324 ms | 321 ms |
+| Uptime Kuma | Vue, all data over Socket.IO | 20/20 | 8.6 s | 3.1 MB | 19 MB | not measured | not measured |
+| Vault | Ember | 20/20 | 2.7 s | 10.1 MB | 48 MB | 486 ms | not clear, too much noise |
+
+Uptime Kuma has no slowdown because its first setup can only be done once.
+
+What failed at first, and was fixed in relive:
+
+| Found with | Problem |
+|---|---|
+| Livebook | Cookies set by the server were missing from the replay |
+| Memos | Menus that open when the mouse button goes down were not recorded |
+| Mealie, Uptime Kuma | Errors that the app catches and only logs did not count |
+| Mealie | Forms sent with `FormData` never matched the recording |
+| Uptime Kuma | Socket.IO addresses never matched the recording |
+| Keycloak | On a busy computer, clicks came before the page had shown what it got |
+
 ## How it works
 
 1. The app starts from its Docker image, in the version that has the bug.

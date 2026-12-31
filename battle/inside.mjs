@@ -1,6 +1,6 @@
 // Runs in the container: `record APP`, `speed APP` or `replay COUNT`. Prints one JSON object as its
 // last line.
-import { readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { relive } from "./launch.mjs";
 import { measure } from "./speed.mjs";
 import { find_user, sleep } from "./user.mjs";
@@ -19,20 +19,24 @@ async function record() {
   }
   await app.prepare?.(url);
   const run = relive(["record", url + (app.path ?? "/"), FILE], { ACT_AS_USER: "1" });
+  let user;
   try {
-    const user = await find_user(run.folder);
+    user = await find_user(run.folder);
     await app.steps(user);
     await user.leave();
   } catch (error) {
+    const picture = await user?.call("Page.captureScreenshot").catch(() => null);
+    if (picture) writeFileSync("/out/stuck.png", picture.data, "base64");
     run.child.kill();
     throw error;
   }
-  const { code, text, ms, memory_kb } = await run.ended;
+  const late = sleep(30_000).then(() => ({ code: "none", text: "still running 30 seconds after the tab was closed" }));
+  const { code, text, ms, memory_kb } = await Promise.race([run.ended, late]);
   if (code !== 0) throw new Error(`relive record failed: ${text}`);
   const saved = JSON.parse(readFileSync(FILE, "utf8"));
   // A recording without the bug would prove nothing.
   const shown = [...saved.errors, ...(saved.page?.lines ?? [])].join("\n");
-  return { has_bug: app.bug.test(shown), shown, ms, memory_kb, bytes: statSync(FILE).size, steps: saved.steps.length, replies: saved.responses.length };
+  return { has_bug: app.bug.test(shown), shown, dialogs: user.asked ?? [], ms, memory_kb, bytes: statSync(FILE).size, steps: saved.steps.length, replies: saved.responses.length };
 }
 
 /** Replays a few at a time, so that they do not slow each other down. */

@@ -14,8 +14,9 @@ One step at a time, in order. A step is finished when its check passes, not befo
   *Done when:* each test bug repeats 20 times out of 20.
   *Result:* ten bugs, 20 out of 20 each on macOS. The test suite passed 66 times out of 66 on Linux.
 - [ ] **3. Battle test, round 1.** Fix the two gaps found in step 2 (done), then record and replay real
-  bugs in 10 popular open source apps of different kinds. Use bugs that were already fixed: go back
-  to the broken version of the app. Compare how the page ends up too, not only its errors. Run other
+  bugs in 20 popular open source apps of different kinds, in two batches of 10. The first batch is
+  done, see [battle/README.md](battle/README.md). Use bugs that were already fixed: go back to the
+  broken version of the app. Compare how the page ends up too, not only its errors. Run other
   people's code only in Docker containers that cannot reach our home folder or logins. Measure how
   often replays succeed, how much recording slows a page, replay time, file size and memory.
   *Done when:* every failure is fixed or listed as a known limit, and the measurements can be

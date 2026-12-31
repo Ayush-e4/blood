@@ -84,7 +84,6 @@ class TimedUser extends User {
 /** Waits for the user of a new Chrome. */
 async function get_ready(run, tab) {
   const user = await find_user(run.folder, tab, TimedUser);
-  await user.call("Page.enable");
   await user.call("Page.addScriptToEvaluateOnNewDocument", { source: WATCH });
   return user;
 }
