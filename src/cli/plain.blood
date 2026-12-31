@@ -1,0 +1,6 @@
+/// Prints text from recordings and pages, which can come from anyone.
+namespace relive.cli
+
+/// `text` on one line, without characters that a terminal obeys or that change the order of what is
+/// read. They are spelled out instead, such as `\x1b`. Letters of all languages stay.
+priv fn plain(text: str) -> str { std.text.escape_term_hazards(text) }

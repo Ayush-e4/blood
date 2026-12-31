@@ -51,6 +51,8 @@ pub struct Player {
 /// Opens the recorded page.
 pub fn Player.start(mut b: relive.cdp.Browser, session: str, recording: relive.recording.Recording) -> Player
     needs { std.sys.Clock } fails { relive.cdp.Error } {
+    // A recording may come from anyone. This also counts for tabs that the page opens.
+    b.call("", "Browser.setDownloadBehavior", "{\"behavior\":\"deny\"}")?
     b.call(session, "Page.enable", "{}")?
     b.call(session, "Runtime.enable", "{}")?
     b.call(session, "Network.enable", "{}")?

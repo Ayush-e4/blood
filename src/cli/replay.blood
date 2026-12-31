@@ -7,7 +7,7 @@ priv const SHOWN: u64 = 5
 priv fn print_lines(title: str, lines: Vec<str>) needs { std.sys.Stdio } fails { std.sys.IoError } {
     if lines.is_empty() { return }
     std.sys.Stdio.write_out("  $title\n")?
-    for i in 0..std.num.min(lines.len(), SHOWN) { std.sys.Stdio.write_out("    ${lines[i]}\n")? }
+    for i in 0..std.num.min(lines.len(), SHOWN) { std.sys.Stdio.write_out("    ${plain(lines[i])}\n")? }
     if lines.len() > SHOWN { std.sys.Stdio.write_out("    and ${lines.len() - SHOWN} more\n")? }
 }
 
@@ -22,7 +22,7 @@ priv fn print_change(title: str, change: relive.replay.Change) needs { std.sys.S
 
 priv fn print_missing(player: relive.replay.Player, late: bool) needs { std.sys.Stdio } {
     for request in player.missing(late) {
-        std.sys.Stdio.eprintln("relive: the recording has no reply for $request")
+        std.sys.Stdio.eprintln("relive: the recording has no reply for ${plain(request)}")
     }
 }
 
@@ -42,13 +42,13 @@ priv fn report(recording: relive.recording.Recording, player: relive.replay.Play
     print_missing(player, verdict is .NotSeen(_) || verdict is .OtherPage(_))
     match verdict {
         .SameBug(error) => {
-            std.sys.Stdio.write_out("Same bug again: $error\n")?
+            std.sys.Stdio.write_out("Same bug again: ${plain(error)}\n")?
             DONE
         }
         .NotSeen(error) => {
-            std.sys.Stdio.write_out("This error did not happen again: $error\n")?
+            std.sys.Stdio.write_out("This error did not happen again: ${plain(error)}\n")?
             for other in player.errors {
-                let text = if other == error { "It only happened earlier." } else { "This happened instead: $other" }
+                let text = if other == error { "It only happened earlier." } else { "This happened instead: ${plain(other)}" }
                 std.sys.Stdio.write_out("$text\n")?
             }
             DIFFERENT
@@ -58,7 +58,7 @@ priv fn report(recording: relive.recording.Recording, player: relive.replay.Play
             DONE
         }
         .SameBugOtherPage { error, change } => {
-            std.sys.Stdio.write_out("Same bug again: $error\n")?
+            std.sys.Stdio.write_out("Same bug again: ${plain(error)}\n")?
             print_change("The rest of the page ended up different.", change)?
             DONE
         }
