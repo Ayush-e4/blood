@@ -3,8 +3,9 @@
 <title>Chat</title>
 <style>body{font:16px system-ui;max-width:30rem;margin:3rem auto}button{font:inherit;padding:.3rem .7rem}</style>
 <h1 id="hello">Connecting...</h1>
-<div id="rooms" hidden><button id="lobby">Lobby</button> <button id="attic">Attic</button></div>
+<div id="rooms" hidden><button id="lobby">Lobby</button> <button id="attic">Attic</button> <button id="both">Both</button></div>
 <p id="people"></p>
+<div id="walls"></div>
 <script>
 const waiting = new Map();
 const live = new WebSocket("ws://" + location.host + "/live");
@@ -26,4 +27,23 @@ const ask = (room) => {
 };
 lobby.onclick = () => ask("lobby");
 attic.onclick = () => ask("attic");
+// Bug 2: a frame for each room, both opened at once. The one for the attic cannot show that nobody is there.
+const wall = (room) => {
+  const live = new WebSocket("/live");
+  live.onmessage = ({ data }) => {
+    if (typeof data !== "string") return;
+    const message = JSON.parse(data);
+    if (message.hello) return live.send(JSON.stringify({ id: room, room }));
+    if (message.id !== room) throw new Error("The " + room + " got the answer for the " + message.id);
+    if (!message.people) throw new Error("Nobody is in the " + room);
+    document.body.textContent = room + ": " + message.people.join(", ");
+  };
+};
+both.onclick = () => {
+  for (const room of ["lobby", "attic"]) {
+    const frame = document.createElement("iframe");
+    frame.srcdoc = `<body>Asking<script>(${wall})("${room}")<\/script>`;
+    walls.append(frame);
+  }
+};
 </script>

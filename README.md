@@ -74,7 +74,7 @@ python3 examples/cart/server.py
   Chrome's own menu are not repeated. Shortcuts such as Cmd+B only work if the replay runs on the same
   kind of system as the recording.
 - Frames that show another site are not recorded, and reach no server in a replay. In other frames,
-  random numbers and WebSockets are not repeated
+  random numbers are not repeated
 - WebSockets of workers and requests of shared workers are not repeated
 - Server-sent events, file uploads and extra tabs are not recorded
 - Service workers are not installed, so bugs in offline modes and push messages cannot be recorded
