@@ -10,6 +10,24 @@ priv const CLOCK_TEMPLATE: str = r#"(() => {
     apply: () => new Real(Real.now()).toString(),
   });
   Real.prototype.constructor = window.Date;
+  // These read the clock themselves when they get no date.
+  const now = Real.now, format = Intl.DateTimeFormat.prototype, made = new WeakMap();
+  const getFormat = Object.getOwnPropertyDescriptor(format, "format").get, toParts = format.formatToParts;
+  Object.defineProperty(format, "format", { configurable: true, get() {
+    if (!made.has(this)) {
+      const real = getFormat.call(this);
+      made.set(this, (date) => real(date === undefined ? now() : date));
+    }
+    return made.get(this);
+  } });
+  format.formatToParts = function (date) { return toParts.call(this, date === undefined ? now() : date); };
+  if (!window.Temporal) return;
+  const Now = Temporal.Now, instant = () => Temporal.Instant.fromEpochMilliseconds(now());
+  const zoned = (zone = Now.timeZoneId()) => instant().toZonedDateTimeISO(zone);
+  Object.assign(Now, {
+    instant, zonedDateTimeISO: zoned, plainDateTimeISO: (zone) => zoned(zone).toPlainDateTime(),
+    plainDateISO: (zone) => zoned(zone).toPlainDate(), plainTimeISO: (zone) => zoned(zone).toPlainTime(),
+  });
 })()"#
 
 /// The script to run in every page before the app's own code.

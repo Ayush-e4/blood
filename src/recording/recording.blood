@@ -87,6 +87,8 @@ pub struct Recording {
     pub started_wall_ms: i64
     pub time_zone: str
     pub locale: str
+    /// The languages the browser told the page that the user prefers. Empty in older files.
+    pub languages: Vec<str> = []
     /// Whether the browser told the page that it was online.
     pub online: bool = true
     /// Size of the page's window in page pixels, or 0 if unknown.

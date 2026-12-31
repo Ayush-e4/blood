@@ -67,7 +67,7 @@ python3 examples/cart/server.py
   detected
 - The final page is not compared if the tab is closed within about a quarter of a second of the last
   step
-- Dates, time zones and random numbers are not repeated inside workers
+- Dates, time zones, languages and random numbers are not repeated inside workers
 - Web components with a closed shadow root count as one element: a click inside is repeated in their
   middle, and typing inside is usually lost
 - In rich text editors, text or files dropped with the mouse, pasted files, and undo or formatting from

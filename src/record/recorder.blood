@@ -42,6 +42,8 @@ pub fn Recorder.start(mut b: relive.cdp.Browser, session: str, url: str) -> Reco
     b.call(session, "Fetch.enable", patterns)?
     recording.time_zone = read_text(mut b, session, "Intl.DateTimeFormat().resolvedOptions().timeZone")?
     recording.locale = read_text(mut b, session, "Intl.DateTimeFormat().resolvedOptions().locale")?
+    let languages = read_text(mut b, session, "navigator.languages.join()")?
+    recording.languages = [l.clone() for l in languages.split(",") if l != ""]
     recording.online = read_text(mut b, session, "String(navigator.onLine)")? != "false"
     let size = b.call(session, "Runtime.evaluate", "{\"returnByValue\":true,\"expression\":\"[innerWidth, innerHeight]\"}")?
     let pixels = std.json.Cursor.new(std.bytes.of_str(size)).field("result")?.field("value")?

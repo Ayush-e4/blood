@@ -65,13 +65,22 @@ pub const DONE_TYPING: str = r#"((el) => {
 /// Called with an element. Moves the keyboard to the field.
 pub const FOCUS: str = r#"((el) => { el.focus(); return true; })"#
 
-/// Tells the page that it is online, or not, whatever this computer is. Chrome cannot do that.
-priv const ONLINE_TEMPLATE: str = r#"(() => {
-  Object.defineProperty(Navigator.prototype, "onLine", { configurable: true, enumerable: true, get: () => ONLINE });
+/// Tells the page whether it is online and which languages the user prefers, whatever is true for this
+/// computer. Chrome cannot do that.
+priv const USER_TEMPLATE: str = r#"(() => {
+  const tell = (name, get) => Object.defineProperty(Navigator.prototype, name, { configurable: true, enumerable: true, get });
+  const languages = Object.freeze(LANGUAGES);
+  tell("onLine", () => ONLINE);
+  if (languages.length) {
+    tell("languages", () => languages);
+    tell("language", () => languages[0]);
+  }
   for (const kind of ["online", "offline"]) {
     addEventListener(kind, (event) => { if (event.isTrusted) event.stopImmediatePropagation(); }, true);
   }
 })()"#
 
 /// The script to run in every page before the app's own code.
-pub fn online_script(online: bool) -> str { ONLINE_TEMPLATE.replace("ONLINE", "$online") }
+pub fn user_script(recording: relive.recording.Recording) -> str {
+    USER_TEMPLATE.replace("ONLINE", "${recording.online}").replace("LANGUAGES", std.json.encode(recording.languages))
+}
