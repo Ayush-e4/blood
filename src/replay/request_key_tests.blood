@@ -67,3 +67,20 @@ test "repeated polls with a new time get their replies in order" {
     assert (a.pick("GET", "/n?_=1798693042100", "") ?? 9) == 1
     assert (a.pick("GET", "/n?_=1798693043100", "") ?? 9) == 1
 }
+
+test "a body that is not text only needs the same address" {
+    assert is_binary("PK\u{3}\u{4}") && is_binary("a\u{FFFD}")
+    assert !is_binary("{\"a\":\t1}\r\n") && !is_binary("héllo") && !is_binary("")
+    let file = asked("/upload")
+    file.method = "POST"
+    file.post_data = "PK\u{3}one"
+    let other = file.clone()
+    other.post_data = "PK\u{3}two"
+    let text = file.clone()
+    text.post_data = "three"
+    let a = Answers.new([text, file, other], NOW)
+    assert (a.pick("POST", "/upload", "PK\u{3}two") ?? 9) == 2
+    assert (a.pick("POST", "/upload", "PK\u{3}new") ?? 9) == 1
+    assert a.pick("POST", "/upload", "new") is .None
+    assert a.pick("POST", "/other", "PK\u{3}one") is .None
+}

@@ -24,6 +24,16 @@ priv fn without_marks(text: str) -> str {
     "${kept[0..start]}${kept[end..kept.len()]}"
 }
 
+/// Whether a body is something else than text, such as a zip file.
+pub fn is_binary(body: str) -> bool {
+    // Chrome puts this where the bytes are not UTF-8.
+    if body.contains("\u{FFFD}") { return true }
+    for byte in std.bytes.of_str(body) {
+        if byte < ' ' && byte != '\t' && byte != '\n' && byte != '\r' { return true }
+    }
+    false
+}
+
 priv const DAY_MS: u64 = 86_400_000
 
 /// `text` with each time from around `now_ms` replaced by `<time>`. That covers seconds and

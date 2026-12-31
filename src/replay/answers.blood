@@ -28,7 +28,8 @@ pub fn Answers.new(move responses: Vec<relive.recording.Response>, started_wall_
 }
 
 /// The index of the reply for a request. A request that was not recorded gets the reply of one
-/// that differs only by the time it was sent or by a random mark.
+/// that differs only by the time it was sent or by a random mark. Files and other bodies that are
+/// not text cannot be compared like that, so for them the address is enough.
 pub fn Answers.pick(mut a: Answers, method: str, url: str, post_data: str) -> Option<u64> {
     let found = a.first_free { r => r.method == method && r.url == url && r.post_data == post_data }
     if found is .None {
@@ -37,6 +38,9 @@ pub fn Answers.pick(mut a: Answers, method: str, url: str, post_data: str) -> Op
         found = a.first_free { r =>
             r.method == method && lasting_part(r.url, now) == address && lasting_part(r.post_data, now) == body
         }
+    }
+    if found is .None && is_binary(post_data) {
+        found = a.first_free { r => r.method == method && r.url == url && is_binary(r.post_data) }
     }
     if found is .Some(i) {
         a.used[i] = true
