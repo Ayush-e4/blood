@@ -15,9 +15,11 @@ pub struct Recorder {
     priv socket_ids: Vec<str>
     priv open: Vec<OpenRequest>
     priv cookies: Vec<NewCookies>
-    /// When the page was last asked what it shows, and whether the answer is still to come.
+    /// Replies whose body is still on its way.
+    priv arriving: Vec<Arriving>
+    /// When the page was last asked what it shows, and the question's id until it is answered.
     priv looked_at: u64
-    priv looking: bool
+    priv look_id: u64
 }
 
 /// Opens `url` in the attached tab and starts watching it.
@@ -47,7 +49,8 @@ pub fn Recorder.start(mut b: relive.cdp.Browser, session: str, url: str) -> Reco
     let started = std.sys.Clock.now()
     b.send(session, "Page.navigate", "{\"url\":${std.json.encode(url)}}")?
     Recorder {
-        recording, session: session.clone(), started, socket_ids: [], open: [], cookies: [], looked_at: 0, looking: false,
+        recording, session: session.clone(), started,
+        socket_ids: [], open: [], cookies: [], arriving: [], looked_at: 0, look_id: 0,
     }
 }
 
@@ -67,26 +70,20 @@ priv fn read_step(params: str) -> relive.recording.Step fails { std.json.Bad } {
     std.json.decode<relive.recording.Step>(payload)?
 }
 
-/// Handles one event. Returns `false` once the tab is closed.
+/// Handles one event or answer. Returns `false` once the tab is closed.
 pub fn Recorder.handle(mut r: Recorder, mut b: relive.cdp.Browser, event: relive.cdp.Message) -> bool
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    if event.id > 0 {
+        if event.id == r.look_id { r.note_look(event)? } else { r.note_body(mut b, event)? }
+        return true
+    }
     match event.method {
         "Fetch.requestPaused" => {
-            let response = keep_reply(mut b, r.session, event.body)?
-            if response.failed && r.recording.responses.is_empty() {
-                fail relive.cdp.Error {
-                    message: "could not open ${r.recording.start_url}; is your app running?"
-                }
-            }
-            response.at_ms = r.now_ms()
-            response.after_step = r.recording.steps.len()
-            let network_id = std.json.Cursor.new(std.bytes.of_str(event.body)).str_or("networkId", "")?
-            response.headers.append_move(take_cookies(mut r.cookies, network_id))
-            r.recording.responses.push(move response)
-            note_saved(r.recording, mut r.open, network_id)
+            r.note_reply(mut b, event.body)?
         }
         "Network.requestWillBeSent" | "Network.loadingFinished" | "Network.loadingFailed" => {
             note_request(mut r.recording, mut r.open, event.method, event.body, r.now_ms())?
+            if event.method == "Network.loadingFailed" { forget_cancelled(mut r.arriving, event.body)? }
         }
         "Network.responseReceivedExtraInfo" => {
             note_cookies(mut r.recording, mut r.cookies, r.open, event.body)?

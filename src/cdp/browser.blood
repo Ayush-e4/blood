@@ -12,10 +12,10 @@ pub linear struct Browser {
     priv child: std.sys.IoChild
     priv rx: std.bytes.Bytes
     priv last_id: u64
-    priv events: Vec<Message>
-    /// The command whose reply `next_event` keeps for `take_reply`, or 0.
-    priv awaited: u64
-    priv reply: Option<Message>
+    /// What `call` came across while it waited, for `next_event`.
+    priv kept: Vec<Message>
+    /// The commands sent with `ask` that have no reply yet.
+    priv asked: Vec<u64>
 }
 
 /// Starts Chrome with its own `profile` folder, apart from the user's normal Chrome.
@@ -34,7 +34,7 @@ pub fn Browser.launch(chrome: str, profile: str, headless: bool) -> Browser
     let child = std.sys.spawn_io(command, options) catch {
         std.sys.IoError { .. } => fail Error { message: "could not start Chrome at '$chrome'" }
     }
-    Browser { child, rx: std.bytes.Bytes.new(), last_id: 0, events: [], awaited: 0, reply: .None }
+    Browser { child, rx: std.bytes.Bytes.new(), last_id: 0, kept: [], asked: [] }
 }
 
 /// Waits up to `wait` nanoseconds for the next message, or returns `None`.
@@ -77,7 +77,7 @@ pub fn Browser.send(mut b: Browser, session: str, method: str, params: str) -> u
     b.last_id
 }
 
-/// Sends a command and returns its raw JSON result. Events that arrive meanwhile are kept.
+/// Sends a command and returns its raw JSON result. What arrives meanwhile is kept.
 pub fn Browser.call(mut b: Browser, session: str, method: str, params: str) -> str
     needs { std.sys.Clock } fails { Error } {
     let id = b.send(session, method, params)?
@@ -90,45 +90,40 @@ pub fn Browser.call(mut b: Browser, session: str, method: str, params: str) -> s
             if message.error.is_empty() { return message.body.clone() }
             fail Error { message: "$method: ${message.error}" }
         }
-        if message.id == 0 { b.events.push(message.clone()) }
-        if message.id == b.awaited {
-            // The events kept above have yet to be handled, so nobody can tell what this came after.
-            b.reply = .Some(Message { id: message.id, error: "arrived out of turn" })
-        }
+        if b.is_wanted(message) { b.kept.push(message.clone()) }
     }
     fail Error { message: "Chrome did not answer $method in time" }
 }
 
-/// Returns the next event, waiting up to `wait` nanoseconds.
+/// Whether `next_event` should return this: an event, or the reply to an `ask`.
+priv fn Browser.is_wanted(mut b: Browser, message: Message) -> bool {
+    if message.id == 0 { return true }
+    let before = b.asked.len()
+    b.asked.retain { id => id != message.id }
+    b.asked.len() < before
+}
+
+/// Returns the next event or reply to an `ask`, in the order Chrome sent them. Waits up to `wait`
+/// nanoseconds.
 pub fn Browser.next_event(mut b: Browser, wait: u64) -> Option<Message>
     needs { std.sys.Clock } fails { Error } {
-    if !b.events.is_empty() { return (try b.events.remove(0)).ok() }
+    if !b.kept.is_empty() { return (try b.kept.remove(0)).ok() }
     let deadline = std.sys.Clock.now() + wait
     while true {
         let now = std.sys.Clock.now()
         let left = if now < deadline { deadline - now } else { 0 }
         let .Some(message) = read_message(mut b, left)? else { return .None }
-        if message.id == 0 { return .Some(message.clone()) }
-        if message.id == b.awaited {
-            b.reply = .Some(message.clone())
-            return .None
-        }
+        if b.is_wanted(message) { return .Some(message.clone()) }
     }
     .None
 }
 
-/// Sends a command whose reply is collected later with `take_reply`. Chrome does not answer while
-/// a page is on its way, so whoever serves that page must not wait with `call`.
-pub fn Browser.ask(mut b: Browser, session: str, method: str, params: str) fails { Error } {
-    b.reply = .None
-    b.awaited = b.send(session, method, params)?
-}
-
-/// The reply to the last `ask`, once `next_event` has come across it.
-pub fn Browser.take_reply(mut b: Browser) -> Option<Message> {
-    let reply = b.reply.clone()
-    b.reply = .None
-    reply
+/// Sends a command whose reply comes from `next_event`, with the id returned here. For answers that
+/// may take long: Chrome gives some only once a page or a reply has fully arrived.
+pub fn Browser.ask(mut b: Browser, session: str, method: str, params: str) -> u64 fails { Error } {
+    let id = b.send(session, method, params)?
+    b.asked.push(id)
+    id
 }
 
 /// Connects to the open tab and returns its session.

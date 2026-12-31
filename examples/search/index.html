@@ -4,7 +4,7 @@
 <style>body{font:16px system-ui;max-width:30rem;margin:3rem auto}button,input{font:inherit;padding:.3rem .7rem}</style>
 <h1>Search</h1>
 <input id="box" placeholder="Search"> <button id="profile">Profile</button>
-<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button> <button id="rename">Rename</button> <button id="report">Report</button> <button id="tour">Tour</button> <button id="refresh">Refresh</button> <button id="greet">Greet</button>
+<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button> <button id="rename">Rename</button> <button id="report">Report</button> <button id="tour">Tour</button> <button id="refresh">Refresh</button> <button id="greet">Greet</button> <button id="stock">Stock</button>
 <p id="out"></p>
 <script>
 const get = async (path) => (await fetch(path)).json();
@@ -56,5 +56,14 @@ greet.onclick = () => {
 // Bug 8: the tour does not fit next to the side panel that wide windows have.
 tour.onclick = () => {
   if (innerWidth >= 1000) throw new Error("No room for the tour at " + innerWidth + " by " + innerHeight);
+};
+// Bug 11: the total overtakes the list, whose reply starts first but takes a second to come through.
+stock.onclick = async () => {
+  let list;
+  get("/api/list").then((loaded) => { list = loaded; });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  const { total } = await get("/api/total");
+  out.textContent = "Total " + total;
+  if (!list) throw new Error("The total came before the list");
 };
 </script>
