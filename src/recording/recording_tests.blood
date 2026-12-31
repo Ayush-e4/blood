@@ -115,3 +115,11 @@ test "quick clicks in one place are one action, other clicks are not" {
     assert std.json.encode(clicked("#a", 1)) == "{\"kind\":\"click\",\"selector\":\"#a\",\"value\":\"\",\"at_ms\":1}"
     assert std.json.decode<Step>(std.json.encode(clicked("#a", 2)))?.nth() == 2
 }
+
+test "the place of a click is saved exactly, and may be missing" {
+    let step = Step { spot: .Some(Spot { x: 0.0, y: 0.123456 }), ..clicked("#a", 1) }
+    let back = std.json.decode<Step>(std.json.encode(step))?
+    assert back.spot is .Some(at) && at.x == 0.0 && at.y == 0.123456
+    assert std.json.decode<Step>("{\"kind\":\"click\",\"selector\":\"#a\",\"value\":\"\",\"at_ms\":1,\"spot\":{\"x\":0,\"y\":1}}")?.spot is .Some(_)
+    assert std.json.decode<Step>(std.json.encode(clicked("#a", 1)))?.spot is .None
+}

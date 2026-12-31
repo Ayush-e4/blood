@@ -55,3 +55,39 @@ test "the second click of a double click selects the word by itself" {
         assert log == "\"mouseup big dblclick big\""
     }
 }
+
+@tag("chrome") @timeout(ms: 60000)
+test "a click goes to the middle if its place no longer belongs to the element" {
+    provide { std.sys.Host } {
+        // The place is free, under another element, on a button inside, outside of the round shape, and on
+        // a picture inside, which is part of the element.
+        let page = r#"document.body.innerHTML = "<div id=go style='position:relative;width:200px;height:100px'>EXTRA</div>";
+          addEventListener("click", (e) => log.push(e.target.id, e.clientX - go.getBoundingClientRect().x));"#
+        let step = relive.recording.Step {
+            kind: "click", selector: "#go", value: "", at_ms: 1, spot: .Some(relive.recording.Spot { x: 0.0, y: 0.1 }),
+        }
+        let extra = "style='position:absolute;left:0;top:0;width:50px;height:50px'"
+        assert clicked(page.replace("EXTRA", ""), step)? == "\"go 0\""
+        assert clicked(page.replace("EXTRA", "</div><div id=cover $extra>"), step)? == "\"go 100\""
+        assert clicked(page.replace("EXTRA", "<button id=other $extra></button>"), step)? == "\"go 100\""
+        assert clicked(page.replace("height:100px", "height:100px;border-radius:50px").replace("EXTRA", ""), step)? == "\"go 100\""
+        assert clicked(page.replace("EXTRA", "<b id=picture $extra></b>"), step)? == "\"picture 0\""
+        // What is in a closed shadow root cannot be seen, but it can be clicked.
+        let closed = page.replace("EXTRA", "").replace("addEventListener", "go.attachShadow({ mode: 'closed' }).innerHTML = '<button>Go</button>'; addEventListener")
+        assert clicked(closed, step)? == "\"go 0\""
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a place is reached inside a scrolled box in a frame" {
+    provide { std.sys.Host } {
+        let step = relive.recording.Step {
+            kind: "click", selector: "#desk >>> #go", value: "", at_ms: 1, spot: .Some(relive.recording.Spot { x: 0.25, y: 0.9 }),
+        }
+        // Both the box and the frame are larger than the window.
+        let log = clicked(r#"document.body.innerHTML = "<div style='height:2000px'></div><iframe id=desk style='height:3000px'></iframe>";
+          desk.contentDocument.body.innerHTML = "<div style='height:900px;overflow:auto'><div id=go style='width:200px;height:5000px'></div></div>";
+          desk.contentWindow.addEventListener("click", (e) => log.push(e.target.id, e.offsetX, e.offsetY));"#, step)?
+        assert log == "\"go 50 4500\""
+    }
+}
