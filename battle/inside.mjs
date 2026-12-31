@@ -1,32 +1,17 @@
-// Runs in the container: `record APP` or `replay COUNT`. Prints one JSON object as its last line.
-import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+// Runs in the container: `record APP`, `speed APP` or `replay COUNT`. Prints one JSON object as its
+// last line.
+import { readFileSync, statSync } from "node:fs";
+import { relive } from "./launch.mjs";
+import { measure } from "./speed.mjs";
 import { find_user, sleep } from "./user.mjs";
 
 const FILE = "/out/bug.relive";
 const [task, detail] = process.argv.slice(2);
 
-/** Runs relive and tells its exit code, output, time and highest memory use. */
-function relive(args, env = {}) {
-  const folder = mkdtempSync("/tmp/run-");
-  const began = Date.now();
-  const child = spawn("/relive", args, { env: { ...process.env, TMPDIR: folder, RELIVE_CHROME: "/battle/chrome.sh", ...env } });
-  let text = "", memory_kb = 0;
-  for (const stream of [child.stdout, child.stderr]) stream.on("data", (data) => { text += data; });
-  const watch = setInterval(() => {
-    try {
-      memory_kb = Math.max(memory_kb, Number(/VmHWM:\s+(\d+)/.exec(readFileSync(`/proc/${child.pid}/status`, "utf8"))?.[1] ?? 0));
-    } catch {} // It has just ended.
-  }, 50);
-  const ended = new Promise((done) => child.on("exit", (code) => {
-    clearInterval(watch);
-    done({ code, text: text.trim(), ms: Date.now() - began, memory_kb });
-  }));
-  return { folder, child, ended };
-}
+const load_app = async () => (await import(`./apps/${detail}.mjs`)).default;
 
 async function record() {
-  const { default: app } = await import(`./apps/${detail}.mjs`);
+  const app = await load_app();
   const url = `http://localhost:${app.port}`;
   for (const end = Date.now() + 120_000; ; await sleep(500)) {
     if (await fetch(url).then((r) => r.status < 500, () => false)) break;
@@ -60,10 +45,14 @@ async function replay() {
   return runs;
 }
 
+const tasks = { record, replay, speed: async () => measure(await load_app()) };
+
+let answer, code = 0;
 try {
-  console.log(JSON.stringify(await (task === "record" ? record() : replay())));
-  process.exit(0);
+  answer = await tasks[task]();
 } catch (error) {
-  console.log(JSON.stringify({ problem: error.message }));
-  process.exit(1);
+  answer = { problem: error.message };
+  code = 1;
 }
+// Leaving any sooner would cut off a long answer.
+process.stdout.write(JSON.stringify(answer) + "\n", () => process.exit(code));

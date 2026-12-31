@@ -32,24 +32,32 @@ async function battle(name) {
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   quietly("rm", "--force", "--volumes", server);
-  let recorded;
+  let recorded, speed;
   try {
     docker("run", "--detach", `--name=${server}`, `--network=${NETWORK}`, "--security-opt=no-new-privileges", "--memory=4g",
       ...Object.entries(app.env ?? {}).map(([key, value]) => `--env=${key}=${value}`),
       ...(app.files ? [`--volume=${join(ROOT, app.files)}:/files:ro`] : []), app.image, ...(app.command ?? []));
     recorded = box(out, `container:${server}`, "record", name);
+    // After the recording, because these steps may leave things behind in the app.
+    if (recorded.has_bug) speed = box(out, `container:${server}`, "speed", name);
   } finally {
     quietly("rm", "--force", "--volumes", server);
   }
   const runs = recorded.has_bug ? box(out, "none", "replay", String(replays)) : [];
-  const result = { name, title: app.title, bug: app.link, recorded, runs };
+  const result = { name, title: app.title, bug: app.link, recorded, speed, runs };
   writeFileSync(join(out, "result.json"), JSON.stringify(result, null, 2));
   return result;
 }
 
 const middle = (list) => list.toSorted((a, b) => a - b)[Math.floor(list.length / 2)];
 
-function describe({ name, recorded, runs }) {
+/** The time without relive, what recording adds to it, and the range the true addition is likely in. */
+function slowdown(what, { plain, added, low, high }) {
+  const show = (ms) => ms.toFixed(plain < 100 ? 1 : 0);
+  return `${what} ${show(plain)} ms ${added < 0 ? "-" : "+"} ${show(Math.abs(added))} ms (${show(low)} to ${show(high)}${low <= 0 && high >= 0 ? ", so only noise" : ""})`;
+}
+
+function describe({ name, recorded, speed, runs }) {
   if (recorded.problem) return `${name}: NOT RECORDED, ${recorded.problem}`;
   if (!recorded.has_bug) return `${name}: NOT RECORDED, the bug is not in the recording`;
   if (runs.problem) return `${name}: NOT REPLAYED, ${runs.problem}`;
@@ -57,8 +65,10 @@ function describe({ name, recorded, runs }) {
   const facts = [`${good}/${runs.length} replays`, `record ${(recorded.ms / 1000).toFixed(1)} s`,
     `replay ${(middle(runs.map((r) => r.ms)) / 1000).toFixed(1)} s`, `file ${Math.ceil(recorded.bytes / 1000)} kB`,
     `memory ${Math.round(Math.max(recorded.memory_kb, ...runs.map((r) => r.memory_kb)) / 1000)} MB`];
+  const slower = speed.problem ? `not measured, ${speed.problem}`
+    : [slowdown("load", speed.load), slowdown(`reactions (${speed.reactions.count})`, speed.reactions)].join(", ");
   const bad = runs.find((r) => r.code !== 0);
-  return `${name}: ${facts.join(", ")}` + (bad ? `\n  exit ${bad.code}: ${bad.text.replaceAll("\n", "\n  ")}` : "");
+  return `${name}: ${facts.join(", ")}\n  slowdown: ${slower}` + (bad ? `\n  exit ${bad.code}: ${bad.text.replaceAll("\n", "\n  ")}` : "");
 }
 
 docker("build", "--quiet", `--tag=${IMAGE}`, HERE);
