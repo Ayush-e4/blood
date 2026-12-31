@@ -1,0 +1,130 @@
+/// Notices when the user reloads the page, goes back or forward, or types an address. What the page or a
+/// link does itself is left out: that happens again by itself in a replay.
+namespace relive.record
+
+pub struct Navigation {
+    /// Chrome's id for the page itself, not for a frame in it, and the address it shows.
+    priv main: str
+    priv url: str
+    /// The address the page itself has just asked for.
+    priv wanted: str
+    /// An address that nobody on the page asked for, until its request tells who did.
+    priv typed: str
+    /// Chrome goes back or forward, and it is not known yet who wanted that.
+    priv traversing: bool
+    /// The steps that went back or forward, until it is known where that led.
+    priv steps: Vec<u64>
+    /// Where the page is in the tab's history, and the question for that until it is answered.
+    priv place: u64
+    priv place_id: u64
+    /// The page has moved since that question.
+    priv moved: bool
+}
+
+pub fn Navigation.new() -> Navigation {
+    Navigation { main: "", url: "", wanted: "", typed: "", traversing: false, steps: [], place: 0, place_id: 0, moved: false }
+}
+
+/// The part of an address that tells the site.
+priv fn site(url: str) -> str {
+    let parts = url.split("/")
+    if parts.len() < 3 { url.clone() } else { "${parts[0]}//${parts[2]}" }
+}
+
+pub fn Recorder.add_navigation(mut r: Recorder, kind: str, url: str = "") needs { std.sys.Clock } {
+    r.recording.add_step(relive.recording.Step { kind: kind.clone(), selector: "", value: url.clone(), at_ms: r.now_ms() })
+}
+
+/// Which way it went is only known once the page is there.
+pub fn Recorder.add_traversal(mut r: Recorder) needs { std.sys.Clock } {
+    r.navigation.traversing = false
+    r.navigation.steps.push(r.recording.steps.len())
+    r.add_navigation("back")
+}
+
+/// The page tells who wanted to go back or forward: `user` or `page`.
+pub fn Recorder.note_traversal(mut r: Recorder, by: str) needs { std.sys.Clock } {
+    if by == "user" { r.add_traversal() }
+    r.navigation.traversing = false
+}
+
+/// Handles `Page.frameRequestedNavigation`, `Page.frameStartedNavigating` and
+/// `Network.requestWillBeSent`, in the order Chrome sends them.
+pub fn Recorder.note_leaving(mut r: Recorder, method: str, params: str) needs { std.sys.Clock } fails { std.json.Bad } {
+    let event = std.json.Cursor.new(std.bytes.of_str(params))
+    let is_main = event.str_or("frameId", "")? == r.navigation.main
+    if method == "Network.requestWillBeSent" {
+        if !is_main || event.str_or("type", "")? != "Document" { return }
+        let typed = std.mem.take(mut r.navigation.typed)
+        // Frames of other sites can send the page elsewhere too. Only then there is a page it came from.
+        if typed != "" && event.field("request")?.field("headers")?.get_field("Referer")? is .None { r.add_navigation("visit", typed) }
+        // Pages are not told that the user goes back to another site.
+        if r.navigation.traversing && site(event.field("request")?.str_or("url", "")?) != site(r.navigation.url) { r.add_traversal() }
+        return
+    }
+    let url = event.str_or("url", "")?
+    if method == "Page.frameRequestedNavigation" {
+        if is_main { r.navigation.wanted = url }
+        return
+    }
+    let kind = event.str_or("navigationType", "")?
+    r.navigation.traversing = kind.starts_with("history")
+    if r.navigation.main == "" {
+        // relive itself opens the first page.
+        r.navigation.main = event.str_or("frameId", "")?
+        return
+    }
+    if !is_main { return }
+    let by_page = std.mem.take(mut r.navigation.wanted) == url
+    r.navigation.typed = ""
+    if by_page || !url.starts_with("http") { return }
+    if kind.starts_with("reload") { r.add_navigation("reload") }
+    if kind == "sameDocument" { r.add_navigation("visit", url) }
+    if kind == "differentDocument" { r.navigation.typed = url }
+}
+
+/// Handles `Page.frameNavigated` and `Page.navigatedWithinDocument`: a page or frame is there.
+pub fn Recorder.note_arrival(mut r: Recorder, mut b: relive.cdp.Browser, params: str)
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    if r.navigation.traversing { r.add_traversal() }
+    let event = std.json.Cursor.new(std.bytes.of_str(params))
+    if event.get_field("frame")? is .Some(frame) {
+        if frame.str_or("id", "")? == r.navigation.main { r.navigation.url = frame.str_or("url", "")? }
+    }
+    r.navigation.moved = true
+    r.ask_place(mut b)?
+}
+
+pub fn Recorder.ask_place(mut r: Recorder, mut b: relive.cdp.Browser) fails { relive.cdp.Error } {
+    if !r.navigation.moved || r.navigation.place_id > 0 { return }
+    r.navigation.moved = false
+    r.navigation.place_id = b.ask(r.session, "Page.getNavigationHistory", "{}")?
+}
+
+/// Notes how `steps` led from one place in the history to another. Chrome skips the pages between quick
+/// presses, so only the last one can have gone further than one page.
+pub fn note_direction(mut r: relive.recording.Recording, steps: Vec<u64>, before: u64, now: u64) {
+    let far = if now > before { now - before } else { before - now }
+    for i in steps { r.steps[i].kind = if now > before { "forward" } else { "back" } }
+    if far > steps.len() { r.steps[steps[steps.len() - 1]].value = "${far - steps.len() + 1}" }
+}
+
+/// Notes the answer to `ask_place`, which tells which way the user went.
+pub fn Recorder.note_place(mut r: Recorder, mut b: relive.cdp.Browser, reply: relive.cdp.Message)
+    fails { relive.cdp.Error, std.json.Bad } {
+    r.navigation.place_id = 0
+    if reply.error.is_empty() {
+        let (before, now) = (r.navigation.place, std.json.Cursor.new(std.bytes.of_str(reply.body)).u64_or("currentIndex", 0)?)
+        if r.navigation.steps.is_empty() { r.navigation.place = now }
+        // An answer from before the page got there says nothing.
+        else if !r.navigation.moved && now != before {
+            note_direction(mut r.recording, r.navigation.steps, before, now)
+            r.navigation.steps = []
+            r.navigation.place = now
+        }
+    } else {
+        // Chrome does not answer while one page takes the place of another.
+        r.navigation.moved = true
+    }
+    r.ask_place(mut b)?
+}

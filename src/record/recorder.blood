@@ -20,6 +20,7 @@ pub struct Recorder {
     /// When the page was last asked what it shows, and the question's id until it is answered.
     priv looked_at: u64
     priv look_id: u64
+    priv navigation: Navigation
 }
 
 /// Opens `url` in the attached tab and starts watching it.
@@ -57,6 +58,7 @@ pub fn Recorder.start(mut b: relive.cdp.Browser, session: str, url: str) -> Reco
     Recorder {
         recording, session: session.clone(), started,
         socket_ids: [], open: [], cookies: [], arriving: [], looked_at: 0, look_id: 0,
+        navigation: Navigation.new(),
     }
 }
 
@@ -80,7 +82,9 @@ priv fn read_step(params: str) -> relive.recording.Step fails { std.json.Bad } {
 pub fn Recorder.handle(mut r: Recorder, mut b: relive.cdp.Browser, event: relive.cdp.Message) -> bool
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     if event.id > 0 {
-        if event.id == r.look_id { r.note_look(event)? } else { r.note_body(mut b, event)? }
+        if event.id == r.look_id { r.note_look(event)? }
+        else if event.id == r.navigation.place_id { r.note_place(mut b, event)? }
+        else { r.note_body(mut b, event)? }
         return true
     }
     match event.method {
@@ -90,15 +94,22 @@ pub fn Recorder.handle(mut r: Recorder, mut b: relive.cdp.Browser, event: relive
         "Network.requestWillBeSent" | "Network.loadingFinished" | "Network.loadingFailed" => {
             note_request(mut r.recording, mut r.open, event.method, event.body, r.now_ms())?
             if event.method == "Network.loadingFailed" { forget_cancelled(mut r.arriving, event.body)? }
+            if event.method == "Network.requestWillBeSent" { r.note_leaving(event.method, event.body)? }
         }
         "Network.responseReceivedExtraInfo" => {
             note_cookies(mut r.recording, mut r.cookies, r.open, event.body)?
         }
         "Runtime.bindingCalled" => {
             let step = read_step(event.body)?
+            if step.kind == "traverse" {
+                r.note_traversal(step.value)
+                return true
+            }
             step.at_ms = r.now_ms()
             r.recording.add_step(move step)
         }
+        "Page.frameRequestedNavigation" | "Page.frameStartedNavigating" => r.note_leaving(event.method, event.body)?,
+        "Page.frameNavigated" | "Page.navigatedWithinDocument" => r.note_arrival(mut b, event.body)?,
         "Network.webSocketCreated" | "Network.webSocketFrameReceived" | "Network.webSocketFrameSent" => {
             note_socket(mut r.recording, mut r.socket_ids, event.method, event.body, r.now_ms())?
         }

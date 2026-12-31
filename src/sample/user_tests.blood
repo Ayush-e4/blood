@@ -63,8 +63,28 @@ priv fn click(mut b: relive.cdp.Browser, session: str, how: str, target: str) ->
     times
 }
 
+/// Goes `by` pages forward, or back if that is less than 0, as with Chrome's own buttons.
+priv fn go(mut b: relive.cdp.Browser, session: str, by: i64) needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    let history = std.json.Cursor.new(std.bytes.of_str(b.call(session, "Page.getNavigationHistory", "{}")?))
+    let wanted = history.u64_or("currentIndex", 0)?.to_i64() + by
+    let entries = history.field("entries")?
+    let i: i64 = 0
+    while entries.next_elem()? is .Some(entry) {
+        if i == wanted { b.send(session, "Page.navigateToHistoryEntry", "{\"entryId\":${entry.u64_or("id", 0)?}}")? }
+        i += 1
+    }
+}
+
+/// Types the address of a page of the same site.
+priv fn open(mut b: relive.cdp.Browser, session: str, path: str) needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    let reply = b.call(session, "Runtime.evaluate", "{\"expression\":\"location.origin\"}")?
+    let site = std.json.Cursor.new(std.bytes.of_str(reply)).field("result")?.str_or("value", "")?
+    let _ = b.send(session, "Page.navigate", "{\"url\":${std.json.encode("$site$path")}}")?
+}
+
 /// Does what `action` says: `type TEXT` (plain letters), `press KEY`, `insert TEXT` (without keys),
 /// `compose TEXT` (as for Japanese) or `click SCRIPT`, also as `Shift+click`, `double-click` and so on.
+/// With Chrome's own buttons: `reload`, `go -1` (back), `go 1` (forward) or `open PATH`.
 /// Anything else is run as a script. Returns how many things the user did.
 pub fn act(mut b: relive.cdp.Browser, session: str, action: str) -> u64
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
@@ -74,7 +94,10 @@ pub fn act(mut b: relive.cdp.Browser, session: str, action: str) -> u64
     }
     let words = action.split_once(" ") ?? std.text.Pair { before: "", after: "" }
     if words.before.ends_with("click") { return click(mut b, session, words.before, words.after)? }
-    if action.starts_with("press ") { press(mut b, session, action.replace("press ", ""))? }
+    if action == "reload" { b.send(session, "Page.reload", "{}")? }
+    else if action.starts_with("go ") { go(mut b, session, std.text.parse_i64(words.after) ?? 0)? }
+    else if action.starts_with("open ") { open(mut b, session, words.after)? }
+    else if action.starts_with("press ") { press(mut b, session, action.replace("press ", ""))? }
     else if action.starts_with("insert ") {
         b.send(session, "Input.insertText", "{\"text\":${std.json.encode(action.replace("insert ", ""))}}")?
     } else if action.starts_with("compose ") {

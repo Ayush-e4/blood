@@ -67,6 +67,7 @@ python3 examples/cart/server.py
   detected
 - The final page is not compared if the tab is closed within about a quarter of a second of the last
   step
+- Going back to another site counts as something the user did, even if the page did it with a script
 - Dates, time zones, languages and random numbers are not repeated inside workers
 - Web components with a closed shadow root count as one element: a click inside is repeated in their
   middle, and typing inside is usually lost

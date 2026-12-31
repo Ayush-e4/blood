@@ -50,19 +50,20 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
     // An app may count the clicks itself, and only waits a moment for the next one.
     let quick = step.nth() > 1
     wait_for_turn(mut p, mut b, if quick && step.at_ms > HEAD_START_MS { step.at_ms - HEAD_START_MS } else { step.at_ms })?
-    if step.is_click() || step.kind == "enter" || step.is_command() {
+    if step.is_click() || step.kind == "enter" || step.is_command() || step.is_navigation() {
         evaluate(mut p, mut b, idle(if quick { HEAD_START_MS / 2 } else { 500 }))?
     }
     if p.typing_in != "" && (step.kind != "input" || step.selector != p.typing_in) {
         evaluate(mut p, mut b, "$DONE_TYPING(${element(p.typing_in)})")?
         p.typing_in = ""
     }
-    let point = if step.kind == "change" { Point { x: 0.0, y: 0.0 } } else { find(mut p, mut b, step)? }
+    let point = if step.kind == "change" || step.is_navigation() { Point { x: 0.0, y: 0.0 } } else { find(mut p, mut b, step)? }
     let target = element(step.selector)
     if step.kind == "rightclick" { evaluate(mut p, mut b, "$NO_MENU($target)")? }
     while p.now_ms() < step.at_ms { p.run(mut b, MILLI)? }
     p.lag_ms += p.now_ms() - step.at_ms
     p.errors_before = p.errors.len()
+    let arrivals = p.arrivals
     match step.kind {
         "click" if step.value == "event" => { evaluate(mut p, mut b, "$target.click()")? }
         "click" | "rightclick" => click(p.session, mut b, point, step)?,
@@ -73,8 +74,10 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
             press_enter(p, mut b)?
         }
         "press" | "key" | "insert" | "paste" | "cut" => type_keys(mut p, mut b, step)?,
+        "reload" | "back" | "forward" | "visit" => navigate(mut p, mut b, step)?,
         other => fail relive.cdp.Error { message: "this file has an unknown step '$other'" },
     }
     p.run(mut b, REACT)?
     p.sockets.step += 1
+    if step.is_navigation() { arrive(mut p, mut b, arrivals)? }
 }
