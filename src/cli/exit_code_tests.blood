@@ -53,7 +53,7 @@ test "the final page decides between done and different" {
 test "an error at the end is the bug, even if the rest of the page is different" {
     provide { std.sys.Host } {
         let r = small_recording()
-        let page = "<h1>Hello</h1><script>throw new Error('broken')</script>"
+        let page = "<h1>Hello</h1><script>setTimeout(() => fetch('/later'), 500); throw new Error('broken')</script>"
         r.responses[0].body_base64 = std.enc.base64_str(std.bytes.of_str(page), .Standard)
         r.errors = ["Error: broken"]
         r.last_error_ms = 1
@@ -62,7 +62,13 @@ test "an error at the end is the bug, even if the rest of the page is different"
         let outcome = outcome_of(r)?
         assert outcome.text.contains("Same bug again: Error: broken\nThe rest of the page ended up different.\n")
         assert outcome.text.contains("Only in the replay:\n    Hello\n")
+        assert !outcome.text.contains("no reply for")
         assert outcome.code == DONE
+        // Now the error is missing, and any request may tell why.
+        r.errors = ["Error: other"]
+        let other = outcome_of(r)?
+        assert other.text.contains("no reply for GET http://localhost:3000/later")
+        assert other.code == DIFFERENT
     }
 }
 
