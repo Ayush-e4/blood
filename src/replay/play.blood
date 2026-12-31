@@ -70,7 +70,9 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
     if step.kind == "rightclick" { evaluate(mut p, mut b, "$NO_MENU($target)")? }
     while p.now_ms() < step.at_ms { p.run(mut b, MILLI)? }
     p.lag_ms += p.now_ms() - step.at_ms
-    p.errors_before = p.errors.len()
+    let goes_on = if p.last is .Some(last) { step.goes_on_writing(last) } else { false }
+    if !goes_on { p.errors_before = p.errors.len() }
+    p.last = .Some(step.clone())
     let arrivals = p.arrivals
     match step.kind {
         "click" if step.value == "event" => { evaluate(mut p, mut b, "$target.click()")? }

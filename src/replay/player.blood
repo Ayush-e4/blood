@@ -20,7 +20,7 @@ pub struct Player {
     priv dialogs: Dialogs
     /// First line of every script error seen, in order.
     pub errors: Vec<str>
-    /// How many of `errors` came before the last step.
+    /// How many of `errors` came before the last thing the user did.
     pub errors_before: u64
     /// What the page showed when last checked.
     pub page: Vec<str>
@@ -35,6 +35,8 @@ pub struct Player {
     priv typing_in: str
     /// Whether the mouse has opened something by being over it. Scrolling could close that.
     priv hovering: bool
+    /// The step before this one.
+    priv last: Option<relive.recording.Step>
     priv exact_fields: bool
     /// How often the page or a frame has gone elsewhere.
     priv arrivals: u64
@@ -72,7 +74,7 @@ pub fn Player.start(mut b: relive.cdp.Browser, session: str, recording: relive.r
     let started = std.sys.Clock.now()
     b.send(session, "Page.navigate", "{\"url\":${std.json.encode(recording.start_url)}}")?
     Player {
-        session: session.clone(), errors: [], errors_before: 0, page: [], started, lag_ms: 0, active_at: started, hurry: false, typing_in: "", hovering: false, exact_fields: recording.exact_fields, answer: .None, arrivals: 0,
+        session: session.clone(), errors: [], errors_before: 0, page: [], started, lag_ms: 0, active_at: started, hurry: false, typing_in: "", last: .None, hovering: false, exact_fields: recording.exact_fields, answer: .None, arrivals: 0,
         answers: Answers.new(recording.responses.clone(), std.num.max(recording.started_wall_ms, 0).to_u64()),
         sockets: Sockets.new(recording.sockets.clone()),
         dialogs: Dialogs.new(recording.dialogs.clone()),
