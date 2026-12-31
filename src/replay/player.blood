@@ -180,13 +180,14 @@ priv fn evaluate(mut p: Player, mut b: relive.cdp.Browser, script: str) -> Optio
 /// The script that gives the element for `selector`.
 priv fn element(selector: str) -> str { "$LOOK_UP(${std.json.encode(selector)})" }
 
-/// Waits until the step can be done, and tells where to click for it.
+/// Waits until the step can be done, and tells where to click for it. A target that never holds still
+/// is taken as it is after a while.
 priv fn find(mut p: Player, mut b: relive.cdp.Browser, step: relive.recording.Step) -> Point
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     let began = std.sys.Clock.now()
     p.hurry = false
     while std.sys.Clock.now() - began < FIND_LIMIT {
-        if evaluate(mut p, mut b, ready(step))? is .Some(found) {
+        if evaluate(mut p, mut b, ready(step, step.kind == "click" && !p.hurry))? is .Some(found) {
             p.hurry = false
             if step.is_typing() { return Point { x: 0.0, y: 0.0 } }
             let point = std.json.Cursor.new(std.bytes.of_str(found))
