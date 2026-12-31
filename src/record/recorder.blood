@@ -20,6 +20,8 @@ pub struct Recorder {
     /// When the page was last asked what it shows, and the question's id until it is answered.
     priv looked_at: u64
     priv look_id: u64
+    /// The id of the question that Chrome answers once the app is open.
+    priv opening_id: u64
 }
 
 /// Opens `url` in the attached tab and starts watching it.
@@ -53,10 +55,10 @@ pub fn Recorder.start(mut b: relive.cdp.Browser, session: str, url: str) -> Reco
     if pixels.next_elem()? is .Some(height) { recording.height = height.as_u64()? }
     recording.started_wall_ms = std.time.wall_ns() / 1_000_000
     let started = std.sys.Clock.now()
-    b.send(session, "Page.navigate", "{\"url\":${std.json.encode(url)}}")?
+    let opening_id = b.ask(session, "Page.navigate", "{\"url\":${std.json.encode(url)}}")?
     Recorder {
         recording, session: session.clone(), started,
-        socket_ids: [], open: [], cookies: [], arriving: [], looked_at: 0, look_id: 0,
+        socket_ids: [], open: [], cookies: [], arriving: [], looked_at: 0, look_id: 0, opening_id,
     }
 }
 
@@ -80,7 +82,9 @@ priv fn read_step(params: str) -> relive.recording.Step fails { std.json.Bad } {
 pub fn Recorder.handle(mut r: Recorder, mut b: relive.cdp.Browser, event: relive.cdp.Message) -> bool
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     if event.id > 0 {
-        if event.id == r.look_id { r.note_look(event)? } else { r.note_body(mut b, event)? }
+        if event.id == r.opening_id { r.note_opened(event)? }
+        else if event.id == r.look_id { r.note_look(event)? }
+        else { r.note_body(mut b, event)? }
         return true
     }
     match event.method {
