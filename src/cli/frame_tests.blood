@@ -9,7 +9,7 @@ test "clicks and typing inside frames are repeated" {
         let file = folder.join("bug.relive")?
         let desk = "desk.contentDocument"
         record_bug("search", [
-            "letter.click()", "click $desk.getElementById('paper').contentDocument.documentElement", "type , hi",
+            "click letter", "click $desk.getElementById('paper').contentDocument.documentElement", "type , hi",
             "press Backspace", "click $desk.getElementById('sign')",
         ], 200, folder.join("profile")?, file)?
         let saved = relive.recording.load(file)?

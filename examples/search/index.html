@@ -141,6 +141,7 @@ more.onclick = async () => {
     printer.style.left = time * 100 + "px";
     await new Promise((resolve) => { next.port1.onmessage = resolve; next.port2.postMessage(0); });
   }
+  printer.style.left = "20px";
 };
 // Bug 19: signing fails. The letter is edited in a frame inside a frame. As in some older editors, the
 // outer one gets its page written into it.

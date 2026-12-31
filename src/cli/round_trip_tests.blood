@@ -13,12 +13,12 @@ priv fn settle(mut r: relive.record.Recorder, mut b: relive.cdp.Browser, quiet_m
 
 priv fn coupon_bug() -> Vec<str> {
     [
-        "document.querySelector('[data-testid=add-1]').click()",
+        "click document.querySelector('[data-testid=add-1]')",
         "code.value = 'OLD'; code.dispatchEvent(new Event('input', { bubbles: true }))",
-        "document.querySelector('#apply').click()",
+        "click document.querySelector('#apply')",
     ]
 }
-priv fn chat_bug() -> Vec<str> { ["lobby.click()", "attic.click()"] }
+priv fn chat_bug() -> Vec<str> { ["click lobby", "click attic"] }
 
 /// Uses the sample app `name` as a person would, with a pause before each action. See `act` in
 /// `src/sample/user_tests.blood` for what an action can be.
@@ -125,21 +125,21 @@ test "a slow reply still arrives after a newer one" {
 @tag("chrome") @timeout(ms: 60000)
 test "a quick reply is not held back while a slow one is still arriving" {
     provide { std.sys.Host } {
-        assert search_bug(["stock.click()"], 150)?.contains("Same bug again: Error: The total came before the list")
+        assert search_bug(["click stock"], 150)?.contains("Same bug again: Error: The total came before the list")
     }
 }
 
 @tag("chrome") @timeout(ms: 60000)
 test "a click still comes before the data has loaded" {
     provide { std.sys.Host } {
-        assert search_bug(["profile.click()"], 150)?.contains("Same bug again: TypeError")
+        assert search_bug(["click profile"], 150)?.contains("Same bug again: TypeError")
     }
 }
 
 @tag("chrome") @timeout(ms: 60000)
 test "waits for an error that comes late" {
     provide { std.sys.Host } {
-        assert search_bug(["edit.click()"], 150)?.contains("Same bug again: Error: The edit lock ran out")
+        assert search_bug(["click edit"], 150)?.contains("Same bug again: Error: The edit lock ran out")
     }
 }
 
@@ -149,7 +149,7 @@ test "a replay happens on the recorded day, in the recorded time zone and langua
         let folder = std.r#test.TempDir.with_prefix("relive")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let file = folder.join("bug.relive")?
-        record_bug("search", ["renew.click()"], 150, folder.join("profile")?, file)?
+        record_bug("search", ["click renew"], 150, folder.join("profile")?, file)?
         let r = relive.recording.load(file)?
         let age_ms = std.time.wall_ns() / 1_000_000 - r.started_wall_ms
         assert age_ms > 0 && age_ms < 60_000
@@ -186,14 +186,14 @@ test "a page that arrives late does not block the replay" {
 @tag("chrome") @timeout(ms: 60000)
 test "pop-up questions get the same answers" {
     provide { std.sys.Host } {
-        assert search_bug(["rename.click()"], 150)?.contains("Same bug again: Error: The name Ada is taken")
+        assert search_bug(["click rename"], 150)?.contains("Same bug again: Error: The name Ada is taken")
     }
 }
 
 @tag("chrome") @timeout(ms: 60000)
 test "a request the page cancels is cancelled again" {
     provide { std.sys.Host } {
-        assert search_bug(["report.click()"], 150)?.contains("Same bug again: Error: The report took too long")
+        assert search_bug(["click report"], 150)?.contains("Same bug again: Error: The report took too long")
     }
 }
 
@@ -203,7 +203,7 @@ test "a replay uses the recorded window size" {
         let folder = std.r#test.TempDir.with_prefix("relive")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let file = folder.join("bug.relive")?
-        record_bug("search", ["tour.click()"], 150, folder.join("profile")?, file)?
+        record_bug("search", ["click tour"], 150, folder.join("profile")?, file)?
         let r = relive.recording.load(file)?
         assert r.width > 0 && r.height > 0
         r.width = 1_400
@@ -220,7 +220,7 @@ test "compares the final page when there was no error" {
         let folder = std.r#test.TempDir.with_prefix("relive")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let file = folder.join("bug.relive")?
-        record_bug("cart", ["document.querySelector('[data-testid=add-1]').click()"], 500, folder.join("profile")?, file)?
+        record_bug("cart", ["click document.querySelector('[data-testid=add-1]')"], 500, folder.join("profile")?, file)?
         let same = try_run(["replay", file.clone(), "--headless"])?
         assert same.text.contains("The page ended up the same")
         assert same.code == 0

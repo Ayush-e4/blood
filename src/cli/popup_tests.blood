@@ -7,7 +7,7 @@ test "a pop-up must come back with the same words" {
         let folder = std.r#test.TempDir.with_prefix("relive")?
         defer std.r#test.TempDir.close_quiet(move folder)
         let file = folder.join("bug.relive")?
-        record_bug("search", ["save.click()"], 150, folder.join("profile")?, file)?
+        record_bug("search", ["click save"], 150, folder.join("profile")?, file)?
         let saved = relive.recording.load(file)?
         assert saved.errors.is_empty()
         assert try_run(["replay", file.clone(), "--headless"])?.code == DONE
