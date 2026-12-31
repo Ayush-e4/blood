@@ -20,15 +20,15 @@ priv fn print_change(title: str, change: relive.replay.Change) needs { std.sys.S
     }
 }
 
-priv fn print_missing(player: relive.replay.Player) needs { std.sys.Stdio } {
-    for request in player.missing() {
+priv fn print_missing(player: relive.replay.Player, late: bool) needs { std.sys.Stdio } {
+    for request in player.missing(late) {
         std.sys.Stdio.eprintln("relive: the recording has no reply for $request")
     }
 }
 
 /// Tells what may have kept the replay from going on.
 priv fn print_stuck(player: relive.replay.Player, step: u64, steps: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
-    print_missing(player)
+    print_missing(player, true)
     std.sys.Stdio.write_out("The replay got stuck at step $step of $steps.\n")?
     print_lines("Errors until then:", player.errors)?
     print_lines("Pop-ups until then:", player.popups())?
@@ -37,8 +37,10 @@ priv fn print_stuck(player: relive.replay.Player, step: u64, steps: u64) needs {
 
 priv fn report(recording: relive.recording.Recording, player: relive.replay.Player) -> u8
     needs { std.sys.Stdio } fails { std.sys.IoError } {
-    print_missing(player)
-    match relive.replay.judge(recording, player.errors, player.popups(), player.page) {
+    let verdict = relive.replay.judge(recording, player.errors, player.popups(), player.page)
+    // Any missing reply may be why the replay went another way.
+    print_missing(player, verdict is .NotSeen(_) || verdict is .OtherPage(_))
+    match verdict {
         .SameBug(error) => {
             std.sys.Stdio.write_out("Same bug again: $error\n")?
             DONE

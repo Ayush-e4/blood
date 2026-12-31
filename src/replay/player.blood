@@ -90,8 +90,12 @@ priv fn Player.now_ms(p: Player) -> u64 needs { std.sys.Clock } {
 /// What the pop-ups said, in order.
 pub fn Player.popups(p: Player) -> Vec<str> { p.dialogs.seen.clone() }
 
-/// Requests that the recording had no reply for.
-pub fn Player.missing(p: Player) -> Vec<str> { p.answers.missing.clone() }
+/// Requests that the recording had no reply for. Without `late`, those that came after the recorded
+/// time was over are left out: the recording just ended before them.
+pub fn Player.missing(p: Player, late: bool) -> Vec<str> {
+    let count = if late { p.answers.missing.len() } else { p.answers.missing_in_time ?? p.answers.missing.len() }
+    [p.answers.missing[i].clone() for i in 0..count]
+}
 
 priv fn handle(mut p: Player, mut b: relive.cdp.Browser, event: relive.cdp.Message)
     fails { relive.cdp.Error, std.json.Bad } {
@@ -253,6 +257,9 @@ pub fn Player.finish(mut p: Player, mut b: relive.cdp.Browser, recording: relive
     let settled = if only_errors { recording.last_error_ms } else { recording.settled_ms() }
     let end = std.num.max(p.now_ms(), settled) + GRACE_MS
     while p.now_ms() < end {
+        if p.now_ms() >= settled && p.answers.missing_in_time is .None {
+            p.answers.missing_in_time = .Some(p.answers.missing.len())
+        }
         if recording.page is .Some(_) {
             // Until then the page may only look finished.
             if p.now_ms() < settled {
