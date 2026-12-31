@@ -4,7 +4,7 @@
 <style>body{font:16px system-ui;max-width:30rem;margin:3rem auto}button,input{font:inherit;padding:.3rem .7rem}</style>
 <h1>Search</h1>
 <input id="box" placeholder="Search"> <button id="profile">Profile</button>
-<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button> <button id="rename">Rename</button> <button id="report">Report</button> <button id="tour">Tour</button> <button id="refresh">Refresh</button> <button id="greet">Greet</button> <button id="stock">Stock</button> <button id="share">Share</button> <button id="rate">Rate</button> <button id="folder">Folder</button> <button id="save">Save</button> <button id="send">Send</button> <button id="backup">Back up</button>
+<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button> <button id="rename">Rename</button> <button id="report">Report</button> <button id="tour">Tour</button> <button id="refresh">Refresh</button> <button id="greet">Greet</button> <button id="stock">Stock</button> <button id="share">Share</button> <button id="rate">Rate</button> <button id="folder">Folder</button> <button id="save">Save</button> <button id="send">Send</button> <button id="backup">Back up</button> <button id="offline">Use offline</button>
 <p id="out"></p>
 <script>
 const get = async (path) => (await fetch(path)).json();
@@ -103,5 +103,13 @@ backup.onclick = async () => {
   const file = new Uint8Array(new Float64Array([Date.now(), performance.now()]).buffer);
   const saved = await (await fetch("/api/backup", { method: "POST", body: file })).json();
   out.textContent = "Saved " + saved.name.trim();
+};
+// Not a bug: installs a service worker, which only works while the server runs.
+offline.onclick = async () => {
+  const registration = await navigator.serviceWorker.register("/worker.js");
+  registration.addEventListener("updatefound", () => {});
+  out.textContent = "Preparing";
+  await navigator.serviceWorker.ready;
+  out.textContent = "Works offline";
 };
 </script>

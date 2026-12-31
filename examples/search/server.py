@@ -19,6 +19,8 @@ class Search(http.server.BaseHTTPRequestHandler):
             # The page can read the first one, only the server the second.
             cookies = [f"visitor={secrets.token_hex(4)}; Path=/", "session=for-the-server-only; Path=/; HttpOnly"]
             return self.reply("text/html", PAGE, cookies)
+        if url.path == "/worker.js":
+            return self.reply("text/javascript", b"onfetch = () => {};")
         answer = None
         if url.path == "/api/search":
             text = urllib.parse.parse_qs(url.query)["q"][0]

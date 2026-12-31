@@ -29,12 +29,13 @@ pub fn Recorder.start(mut b: relive.cdp.Browser, session: str, url: str) -> Reco
     b.call(session, "Runtime.enable", "{}")?
     b.call(session, "Network.enable", "{}")?
     b.call(session, "Network.setCacheDisabled", "{\"cacheDisabled\":true}")?
-    b.call(session, "Network.setBypassServiceWorker", "{\"bypass\":true}")?
     b.call(session, "Runtime.addBinding", "{\"name\":\"$BINDING\"}")?
     let recording = relive.recording.Recording.new(url)
     recording.seed = std.sys.Clock.now() % MAX_SEED + 1
     let random = std.json.encode(relive.recording.random_script(recording.seed))
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$random}")?
+    let no_worker = std.json.encode(relive.recording.NO_SERVICE_WORKER)
+    b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$no_worker}")?
     let script = std.json.encode(CAPTURE_SCRIPT)
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$script}")?
     let patterns = "{\"patterns\":[{\"urlPattern\":\"*\",\"requestStage\":\"Response\"}]}"
