@@ -57,7 +57,9 @@ pub fn Answers.new(move responses: Vec<relive.recording.Response>, started_wall_
 /// that differs only by the time it was sent or by a random mark. Files and other bodies that are
 /// not text cannot be compared like that, so for them the address is enough.
 pub fn Answers.pick(mut a: Answers, method: str, url: str, post_data: str) -> Option<u64> {
-    let found = a.first_free { r => r.method == method && r.url == url && r.post_data == post_data }
+    // By chance, such a mark can be the same as that of another request.
+    let plain = without_marks(url)
+    let found = a.first_free { r => r.method == method && without_marks(r.url) == plain && r.post_data == post_data }
     if found is .None {
         let now = a.started_wall_ms
         let (address, body) = (lasting_part(url, now), lasting_part(post_data, now))
