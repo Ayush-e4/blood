@@ -25,7 +25,7 @@ bug.** Two apps were tested at a time and the computer had other work to do, so 
 | Mealie | Nuxt, Vuetify | 20/20 | 5.7 s | 4.7 MB | 22 MB | 701 ms | 118 ms |
 | Memos | React, protobuf replies | 20/20 | 5.6 s | 9.3 MB | 36 MB | 125 ms | 70 ms |
 | Qdrant | React | 20/20 | 2.3 s | 7.8 MB | 48 MB | 324 ms | 321 ms |
-| Uptime Kuma | Vue, all data over Socket.IO | 20/20 | 8.6 s | 3.1 MB | 19 MB | 182 + 19 ms | 998 - 18 ms |
+| Uptime Kuma | Vue, all data over Socket.IO | 20/20 | 8.6 s | 3.1 MB | 19 MB | 182 ms | 19 ms |
 | Vault | Ember | 20/20 | 2.7 s | 10.1 MB | 48 MB | 486 ms | not clear, too much noise |
 
 Uptime Kuma can be set up only once, so each of its visits had a new server (see `once` below).
