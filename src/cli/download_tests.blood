@@ -1,0 +1,40 @@
+/// A recording may come from anyone, so replaying it must leave no files behind.
+namespace relive.cli
+
+/// The number of files in `folder`, once there are `count` of them or two seconds have passed.
+priv fn files_in(mut p: relive.replay.Player, mut b: relive.cdp.Browser, folder: str, count: u64) -> u64
+    needs { std.sys.Clock, std.sys.Fs } fails { relive.cdp.Error, std.json.Bad, std.sys.IoError } {
+    let found: u64 = 0
+    for _ in 0..20 {
+        found = std.sys.Fs.list(folder)?.len()
+        if found >= count { return found }
+        p.run(mut b, 100_000_000)?
+    }
+    found
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a replay saves no files, in the page or in a new tab" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let downloads = folder.join("downloads")?
+        std.sys.Fs.create_dir_mode(downloads, 0o700)?
+        let r = small_recording()
+        let page = "<iframe src=/file></iframe><button id=tab onclick=\"const a = window.open().document.createElement('a'); a.href = 'data:,x'; a.download = 'b.sh'; a.click()\">Tab</button>"
+        r.responses[0].body_base64 = std.enc.base64_str(std.bytes.of_str(page), .Standard)
+        let file = r.responses[0].clone()
+        file.url = "http://localhost:3000/file"
+        file.headers = [relive.recording.Header { name: "Content-Disposition", value: "attachment; filename=a.sh" }]
+        r.responses.push(move file)
+        r.steps.push(relive.recording.Step { kind: "click", selector: "#tab", value: "", at_ms: 300 })
+        let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, folder.join("profile")?, true)?
+        defer browser.close()
+        let session = browser.attach()?
+        // Without this, files would go to the real downloads folder if the test fails.
+        browser.call("", "Browser.setDownloadBehavior", "{\"behavior\":\"allow\",\"downloadPath\":${std.json.encode(downloads)}}")?
+        let player = relive.replay.Player.start(mut browser, session, r)?
+        player.play(mut browser, r.steps[0])?
+        assert files_in(mut player, mut browser, downloads, 2)? == 0
+    }
+}
