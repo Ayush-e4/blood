@@ -18,6 +18,7 @@ Records a bug in a local web app and replays it in a fresh Chrome. Written in Bl
 - `src/<area>/`: one folder and one namespace (`relive.<area>`) per area
 - `*_tests.blood`: tests, next to the code they cover
 - `scripts/`: checks used locally and in CI
+- `battle/`: records and replays bugs in real apps, in Docker. Not part of CI.
 
 ## Blood
 
