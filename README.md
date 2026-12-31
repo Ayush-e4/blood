@@ -76,8 +76,10 @@ python3 examples/cart/server.py
   kind of system as the recording.
 - If something has another size in the replay, for example because of other fonts, a click on it is repeated
   at the same share of its width and height
-- Dragging, clicks with the middle mouse button and moving the mouse over something are not repeated, so
-  menus that only open under the mouse are not found
+- Dragging and clicks with the middle mouse button are not repeated
+- Moving the mouse over something is only repeated if a click needs it, for example to open a menu. What
+  is hidden by its size or by moving it out of sight, and not by `display`, `visibility` or `opacity`,
+  does not count
 - Frames that show another site are not recorded, and reach no server in a replay. Sandboxed
   frames get new random numbers
 - WebSockets of workers and requests of shared workers are not repeated

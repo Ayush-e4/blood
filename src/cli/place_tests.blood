@@ -1,4 +1,4 @@
-/// Bugs that depend on where in an element the user clicked.
+/// Bugs that depend on where the mouse was: in an element, or over another one before.
 namespace relive.cli
 
 /// A script that gives the place `x`, `y` in an element, counted from its top left. It scrolls there first.
@@ -33,5 +33,64 @@ test "a click on something that has another width now is repeated at the same sh
         saved.errors = []
         saved.save(file)?
         assert try_run(["replay", file, "--headless"])?.text.contains("    3 stars\n")
+    }
+}
+
+/// Records a click in a menu and replays it. Returns the steps and the outcome.
+priv fn menu_bug(actions: Vec<str>) -> str
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
+    fails {
+        relive.cdp.Error, relive.recording.Unreadable, std.Malformed, std.json.Bad, std.sys.IoError,
+    } {
+    let folder = std.r#test.TempDir.with_prefix("relive")?
+    defer std.r#test.TempDir.close_quiet(move folder)
+    let file = folder.join("bug.relive")?
+    // Longer than the slowest menu needs to open.
+    record_bug("seats", actions, 900, folder.join("profile")?, file)?
+    let steps = summary(relive.recording.load(file)?)
+    "$steps${try_run(["replay", file, "--headless"])?.text}"
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a menu that opens under the mouse is opened again" {
+    provide { std.sys.Host } {
+        let text = menu_bug(["hover out", "hover help", "hover file", "hover paper", "click paper"])?
+        assert text.contains("1. click [id=\"paper\"] after moving the mouse over")
+        assert text.contains("Same bug again: Error: Cannot print")
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a menu in a menu is opened again, also if it waits for the mouse to stay" {
+    provide { std.sys.Host } {
+        let text = menu_bug(["hover out", "hover file", "hover paper", "hover window.export", "hover png", "hover pdf", "click pdf"])?
+        assert text.contains("Same bug again: Error: Cannot save as PDF")
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a second click in an open menu needs nothing more" {
+    provide { std.sys.Host } {
+        let text = menu_bug(["hover out", "hover file", "hover window.export", "click window.export", "hover paper", "click paper"])?
+        assert text.contains("2. click [id=\"paper\"]\n")
+        assert text.contains("Same bug again: Error: Cannot print")
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a menu far from what opens it, with entries from the server, is opened again" {
+    provide { std.sys.Host } {
+        let large = "document.getElementsByName('Large')[0]"
+        let text = menu_bug(["hover stars", "hover help", "hover view", "hover $large", "click $large"])?
+        assert text.contains("Same bug again: Error: Cannot show Large")
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "clicks on what was there before do not tell where the mouse was" {
+    provide { std.sys.Host } {
+        let text = menu_bug(["hover file", "hover view", "hover help", "hover stars", "click ${place("stars", "box.width * 0.7", "5")}"])?
+        assert text.contains("1. click [id=\"stars\"]\n")
+        assert text.contains("Same bug again: Error: Cannot save 4 stars")
     }
 }

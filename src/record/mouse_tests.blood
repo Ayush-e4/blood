@@ -10,7 +10,11 @@ priv fn clicked(setup: str, actions: Vec<str>) -> Vec<str>
     let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile.path(), true)?
     defer browser.close()
     let session = open_page(mut browser, setup)?
-    for action in actions { relive.sample.act(mut browser, session, action)? }
+    for action in actions {
+        // Long enough for the script to look at the page once more.
+        let wait = "{\"awaitPromise\":true,\"expression\":\"new Promise((done) => setTimeout(done, 400))\"}"
+        if action == "wait" { browser.call(session, "Runtime.evaluate", wait)? } else { relive.sample.act(mut browser, session, action)? }
+    }
     // Answered only after all input before it.
     browser.call(session, "Input.dispatchMouseEvent", "{\"type\":\"mouseMoved\",\"x\":1,\"y\":1}")?
     let list = "steps.map(({ kind, selector, count, modifiers, caret }) => [kind, selector, count ?? '-', modifiers ?? '-', caret ? caret.anchor + '-' + caret.focus : ''].join(' ').trim())"
@@ -63,5 +67,26 @@ test "a click with the mouse tells where in the element it was" {
             ["click at(50, 10)", "right-click at(0, 50)", "click size"])?
         // The steps of a slider tell its value.
         assert steps == ["click [id=\"go\"] 0.25 0.1 - -", "rightclick [id=\"go\"] 0 0.25 - -", "click [id=\"size\"] - -"]
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a click tells what the mouse opened on its way, also in a shadow root" {
+    provide { std.sys.Host } {
+        for style in ["display:none", "visibility:hidden", "opacity:0"] {
+            let steps = clicked(r#"document.body.innerHTML = "<p id=head>Head</p><p id=low>Low</p><x-menu id=menu></x-menu>";
+              window.root = shadow(menu, "<style>i{STYLE}div:hover i{all:initial}</style><p id=other>Other</p><div><b id=file>File</b> <i id=go>Go</i></div>");
+              window.get = (id) => root.getElementById(id);
+              const send = window.__relive_step;
+              window.__relive_step = (step) => { const { hovers } = JSON.parse(step); send(step); for (const each of hovers ?? []) steps.at(-1).selector += " < " + each.selector; };"#.replace("STYLE", style),
+                ["wait", "hover head", "wait", "hover low", "wait", "hover get('other')", "wait", "hover get('file')", "wait",
+                    "hover get('go')", "wait", "click get('go')", "wait", "click low"])?
+            let inside = "[id=\"menu\"] >>> [id="
+            // A slow computer looks at the page less often, and may then name one more before these.
+            assert steps[0].starts_with("click $inside\"go\"]")
+            assert steps[0].ends_with(" < $inside\"other\"] < $inside\"file\"] - -")
+            assert !steps[0].contains("head")
+            assert steps[1] == "click [id=\"low\"] - -"
+        }
     }
 }
