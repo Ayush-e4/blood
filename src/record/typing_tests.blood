@@ -62,6 +62,6 @@ test "fields inside an editor and next to it stay normal fields" {
         let steps = typed("$TEXT; memo.insertAdjacentHTML('beforeend', '<span contenteditable=false><input id=size></span>')", [
             "size.focus()", "type 7", "press Enter",
         ])?
-        assert steps == ["input 7", "enter"]
+        assert steps == ["input 7", "enter", "change enter"]
     }
 }

@@ -11,6 +11,14 @@ priv fn ready(step: relive.recording.Step, still: bool) -> str {
     "(async (el, inPage) => el?.isContentEditable ? $AIM(el, inPage, await $FIND(el,inPage,$still), $CARET(el, $there)) : $FIND(el,inPage,$still))($target,$IN_PAGE)"
 }
 
+/// Repeats a change of a field.
+priv fn fill(mut p: Player, mut b: relive.cdp.Browser, step: relive.recording.Step)
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    if step.kind == "input" && !p.exact_fields { p.typing_in = step.selector.clone() }
+    let choices = if step.choices is .Some(all) { ",${std.json.encode(all)}" } else { "" }
+    let _ = evaluate(mut p, mut b, "$FILL(${element(step.selector)},${std.json.encode(step.value)}$choices)")?
+}
+
 /// What macOS does itself for some keys with Cmd. Chrome has to be told.
 priv fn commands(step: relive.recording.Step, modifiers: u64) -> str {
     let command = match (step.value, modifiers) {

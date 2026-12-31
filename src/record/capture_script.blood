@@ -42,6 +42,8 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
   const send = (kind, selector, value = "", more = {}) => window.__relive_step(JSON.stringify({ kind, selector, value, at_ms: 0, ...more }));
   const report = (kind, el, value, more) => send(kind, selectorOf(el), value, more);
   const ticks = (el) => ["checkbox", "radio", "file"].includes(el.type);
+  // Where the mouse is decides what a slider or a list says. The steps for its value tell that already.
+  const isAimed = (el) => el.type === "range" || (el.tagName === "SELECT" && (el.multiple || el.size > 1));
   const isInside = (el, host) => !!el && (hostOf(el) === host || isInside(hostOf(el), host));
   // An icon is often a component of its own, inside the button that people mean.
   const buttonAround = (el) => el && (el.closest("button,a") || buttonAround(hostOf(el)));
@@ -100,12 +102,18 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     if (event.detail === 0 && now - enteredAt < 50) return;
     if (label && now - labelAt < 50 && label.control === hit) return;
     label = hit.closest("label"); labelAt = now;
+    if (isAimed(clickable(hit))) return report("click", clickable(hit), "event");
     // The button that went down in an editor chose a place or some text there, wherever it came up.
     const editor = event.detail > 0 && pressed?.editor?.isConnected ? pressed.editor : null;
     const caret = editor ? caretOf(editor) : undefined;
     if (event.detail > 0 && isPressed(event)) send("click", pressed.selector, "", { caret });
     else report("click", caret && !editor.contains(hit) ? editor : clickable(hit), "", { caret });
   });
+  // Once the user has left a field, or pressed Enter in it. Shadow roots keep this event to themselves,
+  // so it is heard on the field.
+  const changed = (event) => {
+    if (event.isTrusted) report("change", event.currentTarget, performance.now() - enteredAt < 50 ? "enter" : "");
+  };
   on("input", (event) => {
     const now = performance.now(), target = event.composedPath()[0];
     if (!isElement(target)) return;
@@ -113,8 +121,13 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     if (now - fieldAt < 50 && isInside(field, target)) return;
     field = target; fieldAt = now;
     if (isRich(target)) return;
-    if (target.tagName === "SELECT") report("select", target, target.value);
-    else if ("value" in target && !ticks(target)) report("input", target, target.value);
+    if (target.tagName === "SELECT") {
+      const choices = target.multiple ? [...target.selectedOptions].map((option) => option.value) : undefined;
+      return report("select", target, target.value, { choices });
+    }
+    if (!("value" in target) || ticks(target)) return;
+    report("input", target, target.value);
+    target.addEventListener("change", changed, true);
   });
   on("keydown", (event) => {
     const target = event.composedPath()[0];

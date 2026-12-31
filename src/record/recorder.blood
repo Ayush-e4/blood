@@ -32,6 +32,7 @@ pub fn Recorder.start(mut b: relive.cdp.Browser, session: str, url: str) -> Reco
     b.call(session, "Runtime.addBinding", "{\"name\":\"$BINDING\"}")?
     let recording = relive.recording.Recording.new(url)
     recording.seed = std.sys.Clock.now() % MAX_SEED + 1
+    recording.exact_fields = true
     let random = std.json.encode(relive.recording.random_script(recording.seed))
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$random}")?
     let no_worker = std.json.encode(relive.recording.NO_SERVICE_WORKER)
@@ -95,7 +96,7 @@ pub fn Recorder.handle(mut r: Recorder, mut b: relive.cdp.Browser, event: relive
         "Runtime.bindingCalled" => {
             let step = read_step(event.body)?
             step.at_ms = r.now_ms()
-            r.recording.steps.push(move step)
+            r.recording.add_step(move step)
         }
         "Network.webSocketCreated" | "Network.webSocketFrameReceived" | "Network.webSocketFrameSent" => {
             note_socket(mut r.recording, mut r.socket_ids, event.method, event.body, r.now_ms())?
@@ -116,6 +117,7 @@ pub fn Recorder.handle(mut r: Recorder, mut b: relive.cdp.Browser, event: relive
 /// Completes the recording. Nothing may be handled after this.
 pub fn Recorder.finish(mut r: Recorder) needs { std.sys.Clock } {
     note_end(mut r.recording, mut r.open, r.now_ms())
+    drop_idle_change(mut r.recording)
     drop_stale_page(mut r.recording)
 }
 

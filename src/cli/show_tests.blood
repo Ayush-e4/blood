@@ -9,10 +9,17 @@ test "lists steps, replies and errors" {
         status: 200, headers: [], body_base64: "", at_ms: 1, after_step: 0,
     })
     r.dialogs.push(relive.recording.Dialog { message: "Sure?", accepted: true, text: "", at_ms: 3 })
+    let lists: Vec<Vec<str>> = [["Fri", "Sun"], []]
+    for choices in lists {
+        let value = choices.get_cloned(0) ?? ""
+        r.steps.push(relive.recording.Step { kind: "select", selector: "#days", value, at_ms: 3, choices: .Some(choices.clone()) })
+    }
     let text = summary(r)
     assert text.contains("Pop-ups:\n  accepted \"Sure?\"\n")
     assert text.contains("1. click #buy\n")
     assert text.contains("2. type \"OLD\" in #code\n")
+    assert text.contains("3. choose \"Fri\", \"Sun\" in #days\n")
+    assert text.contains("4. choose nothing in #days\n")
     assert text.contains("200 GET http://localhost:3000/\n")
     assert text.ends_with("Errors:\n  none\n")
 }

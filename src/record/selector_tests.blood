@@ -70,7 +70,7 @@ test "steps on a normal page keep their plain selectors" {
         assert steps == [
             "click [id=\"go\"]", "click [id=\"agree\"]",
             "click html > body:nth-of-type(1) > ul:nth-of-type(1) > li:nth-of-type(2)",
-            "input [name=\"code\"] hi", "enter [name=\"code\"]",
+            "input [name=\"code\"] hi", "enter [name=\"code\"]", "change [name=\"code\"] enter",
         ]
     }
 }
@@ -91,7 +91,7 @@ test "names elements within their own shadow root" {
         assert steps == [
             "click [id=\"two\"] >>> [id=\"go\"]",
             "click [id=\"two\"] >>> :host > i:nth-of-type(1) > b:nth-of-type(1)",
-            "input $field hi", "enter $field",
+            "input $field hi", "enter $field", "change $field enter",
         ]
     }
 }
@@ -125,7 +125,8 @@ test "a component that repeats its field's event gives one step" {
           shadow(field, "<input id=box>").firstChild.oninput = ({ target }) => {
             field.value = target.value; field.dispatchEvent(new Event("input", { bubbles: true }));
           };"#, [], ["field.shadowRoot.querySelector('input')"])?
-        assert steps == ["input [id=\"field\"] >>> [id=\"box\"] hi", "enter [id=\"field\"] >>> [id=\"box\"]"]
+        let field = "[id=\"field\"] >>> [id=\"box\"]"
+        assert steps == ["input $field hi", "enter $field", "change $field enter"]
     }
 }
 

@@ -45,10 +45,12 @@ pub const FIND: str = r#"(async (el, inPage, still) => {
   return now && Math.hypot(now.x - before.x, now.y - before.y) < 1 ? now : null;
 })"#
 
-/// Called with an element and a value. Changes the field the way one key press would.
-pub const FILL: str = r#"((el, value) => {
+/// Called with an element, a value, and all choices for a list where several can be chosen. Changes the
+/// field the way one key press would.
+pub const FILL: str = r#"((el, value, choices) => {
   el.focus();
-  if (el.isContentEditable) el.textContent = value;
+  if (choices) for (const option of el.options) option.selected = choices.includes(option.value);
+  else if (el.isContentEditable) el.textContent = value;
   else Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, value);
   // Unlike a change event, an input event is also seen outside the component it happens in.
   el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
