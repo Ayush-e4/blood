@@ -15,10 +15,35 @@ You need Docker and Node 22 or newer. Results and recordings go to `build/battle
 1. The app starts from its Docker image, in the version that has the bug.
 2. `relive record` runs next to it. A script acts as the user, with real mouse and key events.
 3. The recording must contain the bug, or the app counts as failed.
-4. The app is removed. The recording is replayed in a container that has no network.
+4. The user does the steps again and again for about 30 seconds, with and without relive by turns, to
+   see how much recording slows the app down.
+5. The app is removed. The recording is replayed in a container that has no network.
 
 An app passes only if every replay exits 0. The run also prints how long recording and replaying take,
 the size of the file and the most memory relive used, without Chrome.
+
+## How much recording slows an app down
+
+```
+slowdown: load 14.7 ms + 2.6 ms (1.4 to 4.0), reactions (2) 2.3 ms + 0.2 ms (-0.5 to 0.8, so only noise)
+```
+
+- **load** is the time from opening the page until it stops changing. **reactions** is the time from
+  each click or key until the page stops changing, added up. The number in brackets is how many
+  actions changed the page. The page itself keeps the time, so the pauses in `user.mjs` do not count.
+- The first number is without relive, the second is what recording adds. Both are medians.
+- The range is where the true addition most likely is. If it includes 0, the difference is no larger
+  than the noise. Other work on the computer makes the range wider.
+
+Two Chromes are open side by side, started with the same flags. relive records one of them. They
+visit the app by turns, each time like a first visit, with no cookies, storage or cache. The Chrome
+without relive may use its cache during a visit, and relive turns the cache off. That is on purpose:
+the user pays for it too.
+
+Every visit is in `result.json`, with how busy the computer was. This part never makes an app fail. It
+says "not measured" if the steps only work once, or if the page never stops changing. It does not see
+changes inside a canvas or an iframe, or changes that begin more than 0.3 seconds after the last one
+without a request.
 
 ## What the apps can reach
 
@@ -36,5 +61,5 @@ Copy `apps/sample-cart.mjs` and change it:
 | `image`, `env`, `command`, `port` | How to start the broken version |
 | `path` | The page to open. Default: `/` |
 | `prepare(url)` | Optional. Sets up the app before recording, such as creating a user |
-| `steps(user)` | What the user does. See `user.mjs` |
+| `steps(user)` | What the user does. See `user.mjs`. It is repeated on the same running app |
 | `bug` | Text that is among the errors or on the final page only when the bug happened |
