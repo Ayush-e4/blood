@@ -41,22 +41,29 @@ priv fn wait_for(mut a: Answers, url: str) {
     }
 }
 
-priv fn due(mut a: Answers, step: u64, now_ms: u64, hurry: bool) -> str {
-    match a.take_due(Sockets.new([]), step, now_ms, hurry) {
+priv fn due(mut a: Answers, s: Sockets, now_ms: u64, hurry: bool = false) -> str {
+    match a.take_due(s, s.step, now_ms, hurry) {
         .Some(found) => found.request
         .None => ""
     }
+}
+
+/// No sockets, only a step.
+priv fn at_step(step: u64) -> Sockets {
+    let s = Sockets.new([])
+    s.step = step
+    s
 }
 
 test "replies wait for their step and time, and keep their order" {
     let a = race()
     wait_for(mut a, "/a")
     wait_for(mut a, "/ab")
-    assert due(mut a, 1, 900, false) == ""
-    assert due(mut a, 2, 50, false) == ""
-    assert due(mut a, 2, 900, false) == "/ab"
-    assert due(mut a, 2, 300, false) == ""
-    assert due(mut a, 0, 0, true) == "/a"
+    assert due(mut a, at_step(1), 900) == ""
+    assert due(mut a, at_step(2), 50) == ""
+    assert due(mut a, at_step(2), 900) == "/ab"
+    assert due(mut a, at_step(2), 300) == ""
+    assert due(mut a, at_step(0), 0, true) == "/a"
 }
 
 test "a slow page is behind until it asks, or until relive gives up" {
@@ -64,7 +71,7 @@ test "a slow page is behind until it asks, or until relive gives up" {
     assert a.behind(0)
     wait_for(mut a, "/")
     assert a.behind(1)
-    assert due(mut a, 1, 0, false) == "/"
+    assert due(mut a, at_step(1), 0) == "/"
     assert !a.behind(1)
     assert a.behind(2)
     a.give_up(2)

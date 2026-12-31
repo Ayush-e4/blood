@@ -132,10 +132,11 @@ pub fn Player.run(mut p: Player, mut b: relive.cdp.Browser, time: u64)
             }
         }
         let at = p.now_ms()
-        let patient = std.sys.Clock.now() - p.active_at < QUIET
+        let quiet = std.sys.Clock.now() - p.active_at > QUIET
+        if quiet && excuse(mut p.sockets, mut p.answers, at) { p.active_at = std.sys.Clock.now() }
         p.answers.send_due(mut b, p.session, p.sockets, at, p.hurry)?
         p.dialogs.send_due(mut b, p.session, at)?
-        if deliver(mut b, p.session, mut p.sockets, p.answers, at, patient)? { p.active_at = std.sys.Clock.now() }
+        if deliver(mut b, p.session, mut p.sockets, p.answers, at)? { p.active_at = std.sys.Clock.now() }
     }
 }
 

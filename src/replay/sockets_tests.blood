@@ -15,21 +15,26 @@ test "a message waits for its step and for what the page sends first" {
         frame(false, "hi", 0), frame(true, "ask", 1), frame(false, "answer", 1),
     ] }])
     assert s.open("1", "ws://a/")
-    assert texts(s.take_due(Answers.new([]), 0, true)) == "hi "
+    assert texts(s.take_due(Answers.new([]), 0)) == "hi "
     s.step = 1
-    assert texts(s.take_due(Answers.new([]), 0, true)) == ""
+    assert texts(s.take_due(Answers.new([]), 0)) == ""
     s.sent("1")
-    assert texts(s.take_due(Answers.new([]), 0, true)) == "answer "
-    assert texts(s.take_due(Answers.new([]), 0, true)) == ""
+    assert texts(s.take_due(Answers.new([]), 0)) == "answer "
+    assert texts(s.take_due(Answers.new([]), 0)) == ""
 }
 
-test "a quiet page still gets its messages" {
+test "a quiet page still gets its messages, one at a time" {
     let s = Sockets.new([relive.recording.Socket { url: "ws://a/", frames: [
-        frame(true, "ask", 0), frame(false, "answer", 0),
+        frame(true, "ask", 0), frame(false, "answer", 0), frame(true, "ask", 0), frame(false, "again", 0),
     ] }])
+    let a = Answers.new([])
     assert s.open("1", "ws://a/")
-    assert texts(s.take_due(Answers.new([]), 0, true)) == ""
-    assert texts(s.take_due(Answers.new([]), 0, false)) == "answer "
+    assert texts(s.take_due(a, 0)) == ""
+    assert excuse(mut s, mut a, 0)
+    assert texts(s.take_due(a, 0)) == "answer "
+    assert excuse(mut s, mut a, 0)
+    assert texts(s.take_due(a, 0)) == "again "
+    assert !excuse(mut s, mut a, 0)
 }
 
 test "sockets are matched by address, and a reconnect gets the last one again" {
@@ -39,11 +44,11 @@ test "sockets are matched by address, and a reconnect gets the last one again" {
     ])
     assert !s.open("0", "ws://other/")
     assert s.open("1", "ws://a/")
-    assert texts(s.take_due(Answers.new([]), 0, true)) == "one "
+    assert texts(s.take_due(Answers.new([]), 0)) == "one "
     assert s.open("2", "ws://a/")
-    assert texts(s.take_due(Answers.new([]), 0, true)) == "two "
+    assert texts(s.take_due(Answers.new([]), 0)) == "two "
     assert s.open("3", "ws://a/")
-    assert texts(s.take_due(Answers.new([]), 0, true)) == "two "
+    assert texts(s.take_due(Answers.new([]), 0)) == "two "
 }
 
 test "a message waits for its time" {
@@ -51,8 +56,8 @@ test "a message waits for its time" {
     late.at_ms = 500
     let s = Sockets.new([relive.recording.Socket { url: "ws://a/", frames: [move late] }])
     assert s.open("1", "ws://a/")
-    assert texts(s.take_due(Answers.new([]), 499, false)) == ""
-    assert texts(s.take_due(Answers.new([]), 500, false)) == "late "
+    assert texts(s.take_due(Answers.new([]), 499)) == ""
+    assert texts(s.take_due(Answers.new([]), 500)) == "late "
 }
 
 /// A socket with a question at 10 ms and its answer at 30 ms.
@@ -65,36 +70,41 @@ priv fn asking() -> Sockets {
     s
 }
 
-test "replies and messages reach the page in their recorded order" {
-    let s = asking()
+/// Replies recorded at 20 and at 40 ms.
+priv fn two_replies() -> Answers {
     let (early, late) = (saved("/early", "", ""), saved("/late", "", ""))
     early.at_ms = 20
     late.at_ms = 40
-    let a = Answers.new([move early, move late])
-    wait_for(mut a, "/early")
-    wait_for(mut a, "/late")
-    // The page has not asked its question yet, which came before both replies.
-    assert a.take_due(s, 0, 50, false) is .None
-    s.sent("1")
-    let .Some(first) = a.take_due(s, 0, 50, false) else { assert false; return }
-    assert first.request == "/early"
-    // The late reply waits for the answer, and the answer for the early reply to arrive.
-    a.arriving.push(Arriving { network: "/early", reply: first.reply })
-    assert a.take_due(s, 0, 50, false) is .None
-    assert texts(s.take_due(a, 50, true)) == ""
-    a.arriving = []
-    assert texts(s.take_due(a, 50, true)) == "answer "
-    assert a.take_due(s, 0, 50, false) is .Some(_)
+    Answers.new([move early, move late])
 }
 
-test "replies stop waiting for what a quiet page does not send" {
-    let s = asking()
-    let reply = saved("/", "", "")
-    reply.at_ms = 20
-    let a = Answers.new([move reply])
-    wait_for(mut a, "/")
-    s.take_due(a, 15, true)
-    assert a.take_due(s, 0, 25, false) is .None
-    s.take_due(a, 25, false)
-    assert a.take_due(s, 0, 25, false) is .Some(_)
+test "replies and messages reach the page in their recorded order" {
+    let (s, a) = (asking(), two_replies())
+    wait_for(mut a, "/late")
+    s.sent("1")
+    // The answer waits until the page has asked for the early reply and got it.
+    assert texts(s.take_due(a, 50)) == ""
+    wait_for(mut a, "/early")
+    assert due(mut a, s, 50) == "/early"
+    a.arriving.push(Arriving { network: "/early", reply: 0 })
+    assert texts(s.take_due(a, 50)) == ""
+    // The late reply waits for the answer.
+    assert due(mut a, s, 50) == ""
+    a.arriving = []
+    assert texts(s.take_due(a, 50)) == "answer "
+    assert due(mut a, s, 50) == "/late"
+}
+
+test "a quiet page gets the oldest of what is held back" {
+    let (s, a) = (asking(), two_replies())
+    wait_for(mut a, "/early")
+    wait_for(mut a, "/late")
+    // The page has not asked its question, which came before both replies.
+    assert due(mut a, s, 50) == ""
+    assert excuse(mut s, mut a, 50)
+    assert texts(s.take_due(a, 50)) == ""
+    assert due(mut a, s, 50) == "/early"
+    assert due(mut a, s, 50) == ""
+    assert texts(s.take_due(a, 50)) == "answer "
+    assert due(mut a, s, 50) == "/late"
 }
