@@ -8,9 +8,9 @@ priv const BOUNDARY_ID: u64 = 16
 /// The part of an address or a body that stays the same from run to run.
 pub fn lasting_part(text: str, now_ms: u64) -> str { without_times(without_marks(text), now_ms) }
 
-/// `text` without random marks: the ones between form fields, and the one that Socket.IO adds to
-/// each address so that no reply comes from a cache.
-priv fn without_marks(text: str) -> str {
+/// `text` without random marks: the ones between form fields, and the ones that jQuery and Socket.IO add
+/// to each address so that no reply comes from a cache.
+pub fn without_marks(text: str) -> str {
     let kept = ""
     let at: u64 = 0
     while (try text.find_from(BOUNDARY, at)) is .Ok(found) {
@@ -18,10 +18,20 @@ priv fn without_marks(text: str) -> str {
         at = std.num.min(found + BOUNDARY.len() + BOUNDARY_ID, text.len())
     }
     kept.push(text[at..text.len()])
-    if !kept.contains("EIO=") || !kept.contains("transport=polling") { return kept }
+    if !kept.contains("EIO=") || !kept.contains("transport=polling") { return without_count(kept) }
     let start = kept.find("&t=") ?? kept.len()
     let end = kept.find_from("&", std.num.min(start + 1, kept.len())) ?? kept.len()
     "${kept[0..start]}${kept[end..kept.len()]}"
+}
+
+/// An address without jQuery's `_=`, which starts with the time and goes up by one with each request.
+priv fn without_count(url: str) -> str {
+    let start = url.find("?_=") ?? url.find("&_=") ?? url.len()
+    if start == url.len() { return url.clone() }
+    let end = digits_end(std.bytes.of_str(url), start + 3)
+    // Other apps may use the name for something of their own.
+    if end - start - 3 != 13 || (end < url.len() && !url[end..url.len()].starts_with("&")) { return url.clone() }
+    "${url[0..start]}${url[end..url.len()]}"
 }
 
 /// Whether a body is something else than text, such as a zip file.

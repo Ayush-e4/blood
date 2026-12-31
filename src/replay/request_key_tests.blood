@@ -53,9 +53,9 @@ priv fn asked(url: str) -> relive.recording.Response {
 }
 
 test "an exact match wins, then one that differs only by the time" {
-    let a = Answers.new([asked("/n?_=1798693041001"), asked("/n?_=1798693042002"), asked("/n?id=7")], NOW)
-    assert (a.pick("GET", "/n?_=1798693042002", "") ?? 9) == 1
-    assert (a.pick("GET", "/n?_=1798693041555", "") ?? 9) == 0
+    let a = Answers.new([asked("/n?at=1798693041001"), asked("/n?at=1798693042002"), asked("/n?id=7")], NOW)
+    assert (a.pick("GET", "/n?at=1798693042002", "") ?? 9) == 1
+    assert (a.pick("GET", "/n?at=1798693041555", "") ?? 9) == 0
     assert a.pick("GET", "/n?id=8", "") is .None
     assert a.pick("POST", "/n?_=1798693041555", "") is .None
     assert a.missing.len() == 2
@@ -83,4 +83,16 @@ test "a body that is not text only needs the same address" {
     assert (a.pick("POST", "/upload", "PK\u{3}new") ?? 9) == 1
     assert a.pick("POST", "/upload", "new") is .None
     assert a.pick("POST", "/other", "PK\u{3}one") is .None
+}
+
+test "the number that jQuery adds to an address says nothing about the request" {
+    // Here the replay counts from another start, and so meets the second number at its first request.
+    let a = Answers.new([asked("/nodes?_=1798693041001"), asked("/nodes?_=1798693041002"), asked("/a?b=1&_=1798693041003&c=2")], NOW)
+    assert (a.pick("GET", "/nodes?_=1798693041002", "") ?? 9) == 0
+    assert (a.pick("GET", "/nodes?_=1798693041003", "") ?? 9) == 1
+    assert (a.pick("GET", "/a?b=1&_=1798693041004&c=2", "") ?? 9) == 2
+    assert a.pick("GET", "/a?b=2&_=1798693041005&c=2", "") is .None
+    // Not a time, so the app means something by it.
+    assert without_marks("/a?_=17986930410") == "/a?_=17986930410"
+    assert without_marks("/a?_=1798693041001x") == "/a?_=1798693041001x"
 }
