@@ -8,6 +8,8 @@ pub struct Answers {
     priv started_wall_ms: u64
     /// Requests that had no saved reply, as `METHOD URL`.
     pub missing: Vec<str>
+    /// How many of `missing` came before the recorded time was over. None yet while it is not.
+    pub missing_in_time: Option<u64>
     /// Requests waiting for their moment.
     priv waiting: Vec<Waiting>
     /// Network ids of requests whose replies were sent, but have not reached the page yet.
@@ -24,7 +26,7 @@ priv struct Waiting {
 
 pub fn Answers.new(move responses: Vec<relive.recording.Response>, started_wall_ms: u64 = 0) -> Answers {
     let used = Vec.filled(responses.len(), false)
-    Answers { responses, used, started_wall_ms, missing: [], waiting: [], arriving: [], expected_from: 0 }
+    Answers { responses, used, started_wall_ms, missing: [], missing_in_time: .None, waiting: [], arriving: [], expected_from: 0 }
 }
 
 /// The index of the reply for a request. A request that was not recorded gets the reply of one
