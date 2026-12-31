@@ -37,7 +37,7 @@ priv fn race() -> Answers {
 
 priv fn wait_for(mut a: Answers, url: str) {
     if a.pick("GET", url, "") is .Some(reply) {
-        a.waiting.push(Waiting { request: url.clone(), reply })
+        a.waiting.push(Waiting { request: url.clone(), network: url.clone(), reply })
     }
 }
 
@@ -63,10 +63,21 @@ test "a slow page is behind until it asks, or until relive gives up" {
     let a = race()
     assert a.behind(0)
     wait_for(mut a, "/")
+    assert a.behind(1)
+    assert due(mut a, 1, 0, false) == "/"
     assert !a.behind(1)
     assert a.behind(2)
     a.give_up(2)
     assert !a.behind(2)
+}
+
+test "a reply is on its way until Chrome reports its arrival" {
+    let a = Answers.new([])
+    a.arriving = ["7.1", "7.2"]
+    a.arrived("{\"requestId\":\"7.1\"}")?
+    assert a.arriving == ["7.2"]
+    a.arrived("{\"requestId\":\"7.2\"}")?
+    assert a.arriving.is_empty()
 }
 
 test "a request without a reply is matched once, then answered ones are preferred" {

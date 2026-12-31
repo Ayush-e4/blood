@@ -4,7 +4,7 @@
 <style>body{font:16px system-ui;max-width:30rem;margin:3rem auto}button,input{font:inherit;padding:.3rem .7rem}</style>
 <h1>Search</h1>
 <input id="box" placeholder="Search"> <button id="profile">Profile</button>
-<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button> <button id="rename">Rename</button> <button id="report">Report</button> <button id="tour">Tour</button> <button id="refresh">Refresh</button> <button id="greet">Greet</button> <button id="stock">Stock</button> <button id="share">Share</button> <button id="rate">Rate</button>
+<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button> <button id="rename">Rename</button> <button id="report">Report</button> <button id="tour">Tour</button> <button id="refresh">Refresh</button> <button id="greet">Greet</button> <button id="stock">Stock</button> <button id="share">Share</button> <button id="rate">Rate</button> <button id="folder">Folder</button>
 <p id="out"></p>
 <script>
 const get = async (path) => (await fetch(path)).json();
@@ -78,5 +78,18 @@ stock.onclick = async () => {
   const { total } = await get("/api/total");
   out.textContent = "Total " + total;
   if (!list) throw new Error("The total came before the list");
+};
+// Bug 14: a file cannot be opened. Until the files have loaded, a placeholder is in the same place.
+folder.onclick = async () => {
+  out.innerHTML = '<button id="file">Loading</button>';
+  file.onclick = () => { throw new Error("Opened the placeholder"); };
+  const { files } = await get("/api/files");
+  // Shows them bit by bit, as React does.
+  for (let i = 0; i < 12; i++) {
+    await new Promise((resolve) => { const next = new MessageChannel(); next.port1.onmessage = resolve; next.port2.postMessage(0); });
+    for (const end = performance.now() + 15; performance.now() < end;);
+  }
+  file.textContent = files[0];
+  file.onclick = () => { throw new Error("Cannot open " + files[0]); };
 };
 </script>
