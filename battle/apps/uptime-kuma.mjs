@@ -5,6 +5,7 @@ export default {
   image: "louislam/uptime-kuma:2.0.0-beta.0",
   env: { UPTIME_KUMA_DB_TYPE: "sqlite" },
   port: 3001,
+  once: true,
   path: "/setup",
   bug: /error is not a function/,
 

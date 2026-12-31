@@ -25,10 +25,10 @@ bug.** Two apps were tested at a time and the computer had other work to do, so 
 | Mealie | Nuxt, Vuetify | 20/20 | 5.7 s | 4.7 MB | 22 MB | 701 ms | 118 ms |
 | Memos | React, protobuf replies | 20/20 | 5.6 s | 9.3 MB | 36 MB | 125 ms | 70 ms |
 | Qdrant | React | 20/20 | 2.3 s | 7.8 MB | 48 MB | 324 ms | 321 ms |
-| Uptime Kuma | Vue, all data over Socket.IO | 20/20 | 8.6 s | 3.1 MB | 19 MB | not measured | not measured |
+| Uptime Kuma | Vue, all data over Socket.IO | 20/20 | 8.6 s | 3.1 MB | 19 MB | 182 ms | 19 ms |
 | Vault | Ember | 20/20 | 2.7 s | 10.1 MB | 48 MB | 486 ms | not clear, too much noise |
 
-Uptime Kuma has no slowdown because its first setup can only be done once.
+Uptime Kuma can be set up only once, so each of its visits had a new server (see `once` below).
 
 What failed at first, and was fixed in relive:
 
@@ -71,8 +71,14 @@ visit the app by turns, each time like a first visit, with no cookies, storage o
 without relive may use its cache during a visit, and relive turns the cache off. That is on purpose:
 the user pays for it too.
 
+Some steps work only once on a running app, such as its first setup. Such an app has `once: true`. It
+gets a new server for every visit, set up by the same `prepare`. All of them start before the first
+visit, so none is still starting while the time counts. The address stays the same: `servers.mjs`
+leads it to the next server. Every server is visited only once, so it answers as slowly as after a
+start. That is so with and without relive, but the times are not comparable with those of other apps.
+
 Every visit is in `result.json`, with how busy the computer was. This part never makes an app fail. It
-says "not measured" if the steps only work once, or if the page never stops changing. It does not see
+says "not measured" if the steps fail when repeated, or if the page never stops changing. It does not see
 changes inside a canvas or an iframe, or changes that begin more than 0.3 seconds after the last one
 without a request.
 
@@ -92,5 +98,6 @@ Copy `apps/sample-cart.mjs` and change it:
 | `image`, `env`, `command`, `port` | How to start the broken version |
 | `path` | The page to open. Default: `/` |
 | `prepare(url)` | Optional. Sets up the app before recording, such as creating a user |
-| `steps(user)` | What the user does. See `user.mjs`. It is repeated on the same running app |
+| `steps(user)` | What the user does. See `user.mjs`. It is repeated on the same running app, unless `once` is set |
+| `once` | Optional. `true` if the steps work only once on a running app |
 | `bug` | Text that is among the errors or on the final page only when the bug happened |
