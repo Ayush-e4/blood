@@ -56,6 +56,8 @@ test "a step that cannot be repeated is a failure, not a different result" {
         r.steps.push(relive.recording.Step { kind: "click", selector: "#gone", value: "", at_ms: 0 })
         let outcome = outcome_of(r)?
         assert outcome.text.contains("could not find #gone")
+        assert outcome.text.contains("got stuck at step 1 of 1")
+        assert outcome.text.contains("The page shows:\n    Address: http://localhost:3000/\n")
         assert outcome.code == FAILED
     }
 }

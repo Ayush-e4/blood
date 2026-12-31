@@ -11,11 +11,23 @@ priv fn print_lines(title: str, lines: Vec<str>) needs { std.sys.Stdio } fails {
     if lines.len() > SHOWN { std.sys.Stdio.write_out("    and ${lines.len() - SHOWN} more\n")? }
 }
 
-priv fn report(recording: relive.recording.Recording, player: relive.replay.Player) -> u8
-    needs { std.sys.Stdio } fails { std.sys.IoError } {
+priv fn print_missing(player: relive.replay.Player) needs { std.sys.Stdio } {
     for request in player.missing() {
         std.sys.Stdio.eprintln("relive: the recording has no reply for $request")
     }
+}
+
+/// Tells what may have kept the replay from going on.
+priv fn print_stuck(player: relive.replay.Player, step: u64, steps: u64) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    print_missing(player)
+    std.sys.Stdio.write_out("The replay got stuck at step $step of $steps.\n")?
+    print_lines("Errors until then:", player.errors)?
+    print_lines("The page shows:", player.page)?
+}
+
+priv fn report(recording: relive.recording.Recording, player: relive.replay.Player) -> u8
+    needs { std.sys.Stdio } fails { std.sys.IoError } {
+    print_missing(player)
     match relive.replay.judge(recording, player.errors, player.page) {
         .SameBug(error) => {
             std.sys.Stdio.write_out("Same bug again: $error\n")?
@@ -59,7 +71,18 @@ pub fn replay(args: Vec<str>) -> u8
     defer browser.close()
     let session = browser.attach()?
     let player = relive.replay.Player.start(mut browser, session, recording)?
-    for step in recording.steps { player.play(mut browser, step)? }
+    for i in 0..recording.steps.len() {
+        player.play(mut browser, recording.steps[i]) catch {
+            relive.cdp.Error { message, closed } => {
+                if !closed {
+                    player.look(mut browser)?
+                    print_stuck(player, i + 1, recording.steps.len())?
+                }
+                fail relive.cdp.Error { message, closed }
+            }
+            _ => ?,
+        }
+    }
     player.finish(mut browser, recording)?
     let code = report(recording, player)?
     if !headless {

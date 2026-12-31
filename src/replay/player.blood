@@ -218,6 +218,14 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
     p.sockets.step += 1
 }
 
+/// Notes what the page shows now, if it answers.
+pub fn Player.look(mut p: Player, mut b: relive.cdp.Browser)
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    if evaluate(mut p, mut b, relive.recording.PAGE_STATE)? is .Some(lines) {
+        p.page = std.json.decode<Vec<str>>(lines)?
+    }
+}
+
 /// Runs until everything recorded has happened, or is clearly not going to.
 pub fn Player.finish(mut p: Player, mut b: relive.cdp.Browser, recording: relive.recording.Recording)
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
@@ -230,9 +238,7 @@ pub fn Player.finish(mut p: Player, mut b: relive.cdp.Browser, recording: relive
                 p.run(mut b, TICK)?
                 continue
             }
-            if evaluate(mut p, mut b, relive.recording.PAGE_STATE)? is .Some(lines) {
-                p.page = std.json.decode<Vec<str>>(lines)?
-            }
+            p.look(mut b)?
         }
         match judge(recording, p.errors, p.page) {
             .SameBug(_) | .SamePage => return,
