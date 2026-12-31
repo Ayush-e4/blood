@@ -25,14 +25,31 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     }
     return outside + [host ? ":host" : "html", ...parts].join(" > ");
   };
-  const report = (kind, el, value = "") => window.__relive_step(JSON.stringify(
-    { kind, selector: selectorOf(el), value, at_ms: 0 }));
+  const send = (kind, selector, value = "") => window.__relive_step(JSON.stringify({ kind, selector, value, at_ms: 0 }));
+  const report = (kind, el, value) => send(kind, selectorOf(el), value);
   const ticks = (el) => ["checkbox", "radio", "file"].includes(el.type);
   const isInside = (el, host) => !!el && (hostOf(el) === host || isInside(hostOf(el), host));
   // An icon is often a component of its own, inside the button that people mean.
   const buttonAround = (el) => el && (el.closest("button,a") || buttonAround(hostOf(el)));
   // Text given to a component sits in a slot, which has no size and so cannot be clicked.
   const sized = (el) => el.tagName === "SLOT" ? sized(el.parentElement || hostOf(el)) : el;
+  const clickable = (hit) => hit.closest("button,a,input,select,textarea,label,[role=button]")
+    || buttonAround(hostOf(hit)) || sized(hit);
+  // Some menus open while the button goes down and then cover the page, so that the click hits
+  // something else. If the pointer has moved, the user may have changed their mind.
+  let pressed = null;
+  addEventListener("pointerdown", (event) => {
+    const hit = event.composedPath()[0];
+    if (!(hit instanceof Element)) return void (pressed = null);
+    const el = clickable(hit);
+    pressed = { el, selector: selectorOf(el), x: event.clientX, y: event.clientY };
+  }, true);
+  const isPressed = (event) => event.isTrusted && pressed
+    && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 10;
+  addEventListener("pointerup", (event) => {
+    // No click follows when the element is gone.
+    if (isPressed(event) && !pressed.el.isConnected) send("click", pressed.selector);
+  }, true);
   let enteredAt = -1e9, label = null, labelAt = -1e9, field = null, fieldAt = -1e9;
   addEventListener("click", (event) => {
     const now = performance.now(), hit = event.composedPath()[0];
@@ -41,8 +58,8 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     if (event.isTrusted && event.detail === 0 && now - enteredAt < 50) return;
     if (label && now - labelAt < 50 && label.control === hit) return;
     label = hit.closest("label"); labelAt = now;
-    report("click", hit.closest("button,a,input,select,textarea,label,[role=button]")
-      || buttonAround(hostOf(hit)) || sized(hit));
+    if (event.detail > 0 && isPressed(event)) send("click", pressed.selector);
+    else report("click", clickable(hit));
   }, true);
   addEventListener("input", (event) => {
     const now = performance.now(), target = event.composedPath()[0];

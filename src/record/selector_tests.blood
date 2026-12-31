@@ -130,6 +130,20 @@ test "a component that repeats its field's event gives one step" {
 }
 
 @tag("chrome") @timeout(ms: 60000)
+test "a menu that opens before the click is still what was clicked" {
+    provide { std.sys.Host } {
+        // The first one covers the page as it opens, the second one is replaced, the third one is moved.
+        let steps = steps_on(r#"document.body.innerHTML = "<p><b id=menu>Menu</b><p><b id=swap>Swap</b><p><b id=move>Move</b>";
+          menu.onpointerdown = () => { document.body.style.pointerEvents = "none"; };
+          addEventListener("click", () => { document.body.style.pointerEvents = ""; });
+          swap.onpointerdown = () => { swap.outerHTML = "<i>Swapped</i>"; };
+          move.onpointerdown = () => { move.style.marginLeft = "300px"; };"#,
+            ["menu", "swap", "move"], [])?
+        assert steps == ["click [id=\"menu\"]", "click [id=\"swap\"]", "click [id=\"move\"]"]
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
 test "a click in a closed shadow root is a click on its host" {
     provide { std.sys.Host } {
         let steps = steps_on(r#"document.body.innerHTML = "<x-closed id=door></x-closed>";
