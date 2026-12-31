@@ -1,0 +1,41 @@
+/// Keeps noting what the page shows, because it can no longer be asked once its tab is closed.
+namespace relive.record
+
+priv const LOOK_EVERY: u64 = 250_000_000
+/// A page that is loading or shows a pop-up answers late or never.
+priv const LOOK_LIMIT: u64 = 5_000_000_000
+
+/// Reads the lines in Chrome's reply. `None` if the page was not ready.
+pub fn read_lines(reply: relive.cdp.Message) -> Option<Vec<str>> fails { std.json.Bad } {
+    if !reply.error.is_empty() { return .None }
+    let result = std.json.Cursor.new(std.bytes.of_str(reply.body)).field("result")?
+    let .Some(value) = result.get_field("value")? else { return .None }
+    .Some(std.json.decode<Vec<str>>(std.bytes.to_str(value.raw()?) ?? "")?)
+}
+
+/// Notes the answer to the last question, and asks again when it is time.
+pub fn Recorder.look(mut r: Recorder, mut b: relive.cdp.Browser)
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    if b.take_reply() is .Some(reply) {
+        r.looking = false
+        if read_lines(reply)? is .Some(lines) { note_page(mut r.recording, move lines, r.now_ms()) }
+    }
+    let wait = if r.looking { LOOK_LIMIT } else { LOOK_EVERY }
+    if std.sys.Clock.now() - r.looked_at < wait { return }
+    r.looked_at = std.sys.Clock.now()
+    r.looking = true
+    let script = std.json.encode(relive.recording.PAGE_STATE)
+    b.ask(r.session, "Runtime.evaluate", "{\"returnByValue\":true,\"expression\":$script}")?
+}
+
+pub fn note_page(mut r: relive.recording.Recording, move lines: Vec<str>, now_ms: u64) {
+    let at_ms = now_ms
+    if r.page is .Some(before) { if before.lines == lines { at_ms = before.at_ms } }
+    r.page = .Some(relive.recording.PageState { lines, at_ms, after_step: r.steps.len() })
+}
+
+/// Forgets the page if the user did something after it was last checked.
+pub fn drop_stale_page(mut r: relive.recording.Recording) {
+    let stale = if r.page is .Some(page) { page.after_step < r.steps.len() } else { false }
+    if stale { r.page = .None }
+}

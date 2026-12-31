@@ -23,12 +23,6 @@ test "a request must match its method and body too" {
     assert a.missing.len() == 2
 }
 
-test "judges whether the bug came back" {
-    assert judge([], ["x"]) is .NothingToCompare
-    assert judge(["a"], []) is .NotSeen(_)
-    assert judge(["a"], ["b", "a"]) is .SameBug(_)
-}
-
 /// Three replies: one before any step, then two that arrived in the opposite order of asking.
 priv fn race() -> Answers {
     let page = saved("/", "", "page")

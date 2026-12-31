@@ -2,18 +2,46 @@
 namespace relive.replay
 
 pub enum Verdict {
-    /// Every recorded error happened again.
+    /// Every recorded error happened again, and the page ended up the same if that is known.
     SameBug { error: str }
     /// A recorded error did not happen.
     NotSeen { error: str }
-    /// The recording had no script errors to compare.
+    /// There were no errors to compare, but the page ended up the same.
+    SamePage
+    /// The page ended up different.
+    OtherPage { change: Change }
+    /// The recording has neither errors nor a final page.
     NothingToCompare
 }
 
-pub fn judge(recorded: Vec<str>, seen: Vec<str>) -> Verdict {
-    if recorded.is_empty() { return .NothingToCompare }
-    for error in recorded {
-        if !seen.contains(error) { return .NotSeen(error.clone()) }
+/// Lines that only the recording or only the replay showed. Both are empty if the order differs.
+pub struct Change {
+    pub gone: Vec<str>
+    pub new: Vec<str>
+}
+
+/// The lines of `a` that `b` lacks, counting repeats.
+priv fn only_in(a: Vec<str>, b: Vec<str>) -> Vec<str> {
+    let left: Map<str, u64> = Map.new()
+    for line in b { left.insert(line.clone(), (left.lookup(line) ?? 0) + 1) }
+    let found: Vec<str> = []
+    for line in a {
+        let count = left.lookup(line) ?? 0
+        if count == 0 { found.push(line.clone()) } else { left.insert(line.clone(), count - 1) }
     }
-    .SameBug(recorded[0].clone())
+    found
+}
+
+/// Compares a recording with the errors and the page seen in its replay.
+pub fn judge(r: relive.recording.Recording, errors: Vec<str>, page: Vec<str>) -> Verdict {
+    for error in r.errors {
+        if !errors.contains(error) { return .NotSeen(error.clone()) }
+    }
+    if r.page is .Some(recorded) {
+        if recorded.lines != page {
+            return .OtherPage(Change { gone: only_in(recorded.lines, page), new: only_in(page, recorded.lines) })
+        }
+    }
+    if !r.errors.is_empty() { return .SameBug(r.errors[0].clone()) }
+    if r.page is .Some(_) { .SamePage } else { .NothingToCompare }
 }

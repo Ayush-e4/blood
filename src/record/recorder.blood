@@ -2,7 +2,8 @@
 namespace relive.record
 
 priv const MILLI: u64 = 1_000_000
-priv const SECOND: u64 = 1_000_000_000
+/// How often to check whether to look at the page.
+priv const TICK: u64 = 50 * MILLI
 /// Keeps the seed small enough for any JSON reader.
 priv const MAX_SEED: u64 = 9_000_000_000_000_000
 
@@ -13,6 +14,9 @@ pub struct Recorder {
     /// Chrome's ids for `recording.sockets`, in the same order.
     priv socket_ids: Vec<str>
     priv open: Vec<OpenRequest>
+    /// When the page was last asked what it shows, and whether the answer is still to come.
+    priv looked_at: u64
+    priv looking: bool
 }
 
 /// Opens `url` in the attached tab and starts watching it.
@@ -41,7 +45,7 @@ pub fn Recorder.start(mut b: relive.cdp.Browser, session: str, url: str) -> Reco
     recording.started_wall_ms = std.time.wall_ns() / 1_000_000
     let started = std.sys.Clock.now()
     b.send(session, "Page.navigate", "{\"url\":${std.json.encode(url)}}")?
-    Recorder { recording, session: session.clone(), started, socket_ids: [], open: [] }
+    Recorder { recording, session: session.clone(), started, socket_ids: [], open: [], looked_at: 0, looking: false }
 }
 
 /// Runs a script and returns the text it gives.
@@ -51,7 +55,7 @@ priv fn read_text(mut b: relive.cdp.Browser, session: str, script: str) -> str
     std.json.Cursor.new(std.bytes.of_str(reply)).field("result")?.str_or("value", "")?
 }
 
-priv fn Recorder.now_ms(r: Recorder) -> u64 needs { std.sys.Clock } {
+pub fn Recorder.now_ms(r: Recorder) -> u64 needs { std.sys.Clock } {
     (std.sys.Clock.now() - r.started) / MILLI
 }
 
@@ -104,21 +108,28 @@ pub fn Recorder.handle(mut r: Recorder, mut b: relive.cdp.Browser, event: relive
 /// Completes the recording. Nothing may be handled after this.
 pub fn Recorder.finish(mut r: Recorder) needs { std.sys.Clock } {
     note_end(mut r.recording, mut r.open, r.now_ms())
+    drop_stale_page(mut r.recording)
+}
+
+/// Handles what comes next, if anything, and looks at the page when it is time. Returns `false` once
+/// the tab or Chrome is closed.
+pub fn Recorder.turn(mut r: Recorder, mut b: relive.cdp.Browser) -> bool
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    try {
+        let open = if b.next_event(TICK)? is .Some(event) { r.handle(mut b, event)? } else { true }
+        if open { r.look(mut b)? }
+        open
+    } catch {
+        relive.cdp.Error { message, closed } => {
+            if !closed { fail relive.cdp.Error { message, closed } }
+            false
+        }
+        _ => ?,
+    }
 }
 
 /// Watches until the user closes the tab or quits Chrome.
 pub fn Recorder.watch(mut r: Recorder, mut b: relive.cdp.Browser)
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
-    while true {
-        let more = try {
-            if b.next_event(SECOND)? is .Some(event) { r.handle(mut b, event)? } else { true }
-        } catch {
-            relive.cdp.Error { message, closed } => {
-                if !closed { fail relive.cdp.Error { message, closed } }
-                false
-            }
-            _ => ?,
-        }
-        if !more { return }
-    }
+    while r.turn(mut b)? {}
 }

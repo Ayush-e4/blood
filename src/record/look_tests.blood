@@ -1,0 +1,86 @@
+namespace relive.record
+
+test "keeps the moment the page last changed" {
+    let r = relive.recording.Recording.new("http://localhost/")
+    note_page(mut r, ["a"], 100)
+    note_page(mut r, ["b"], 200)
+    note_page(mut r, ["b"], 300)
+    if r.page is .Some(page) {
+        assert page.lines == ["b"]
+        assert page.at_ms == 200
+    } else {
+        assert false
+    }
+}
+
+test "a page from before the last step is not kept" {
+    let r = relive.recording.Recording.new("http://localhost/")
+    note_page(mut r, ["a"], 100)
+    drop_stale_page(mut r)
+    assert r.page is .Some(_)
+    r.steps.push(relive.recording.Step { kind: "click", selector: "#a", value: "", at_ms: 150 })
+    drop_stale_page(mut r)
+    assert r.page is .None
+}
+
+test "a page that was not ready gives no lines" {
+    assert read_lines(relive.cdp.Message { id: 1, error: "gone" })? is .None
+    assert read_lines(relive.cdp.Message { id: 1, body: "{\"result\":{\"type\":\"undefined\"}}" })? is .None
+    let ready = relive.cdp.Message { id: 1, body: "{\"result\":{\"value\":[\"a\",\"b\"]}}" }
+    assert read_lines(ready)? is .Some(_)
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "reads text, fields and web components, but no passwords or hidden text" {
+    provide { std.sys.Host } {
+        let profile = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move profile)
+        let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile.path(), true)?
+        defer browser.close()
+        let session = browser.attach()?
+        let page = r#"document.body.innerHTML = `<p>Total:   1</p><p style="display:none">no</p>
+          <input name=code><input type=password value=secret><input type=checkbox name=ok checked>
+          <div id=host></div>`;
+          document.querySelector("[name=code]").value = "OLD";
+          host.attachShadow({ mode: "open" }).innerHTML = "<style>p{color:red}</style><p>Inside</p>";"#
+        browser.call(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(page)}}")?
+        let ask = "{\"returnByValue\":true,\"expression\":${std.json.encode(relive.recording.PAGE_STATE)}}"
+        let body = browser.call(session, "Runtime.evaluate", ask)?
+        let lines = read_lines(relive.cdp.Message { id: 1, body })? ?? []
+        assert lines == ["Address: about:blank", "Total: 1", "Field code: \"OLD\"", "Field ok: on", "Inside"]
+    }
+}
+
+priv fn use_for(mut r: Recorder, mut b: relive.cdp.Browser, ms: u64)
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    let end = std.sys.Clock.now() + ms * 1_000_000
+    while std.sys.Clock.now() < end { assert r.turn(mut b)? }
+}
+
+@tag("chrome") @timeout(ms: 20000)
+test "keeps what the page showed before its tab was closed" {
+    provide { std.sys.Host } {
+        let shop = relive.sample.Sample.open("cart")?
+        defer shop.close()
+        let profile = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move profile)
+        let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile.path(), true)?
+        defer browser.close()
+        let session = browser.attach()?
+        let recorder = Recorder.start(mut browser, session, shop.url())?
+        use_for(mut recorder, mut browser, 700)?
+        let click = "{\"expression\":\"document.querySelector('[data-testid=add-1]').click()\"}"
+        browser.send(session, "Runtime.evaluate", click)?
+        use_for(mut recorder, mut browser, 700)?
+        browser.send(session, "Page.close", "{}")?
+        recorder.watch(mut browser)?
+        recorder.finish()
+        assert recorder.recording.steps.len() == 1
+        if recorder.recording.page is .Some(page) {
+            assert page.lines.contains("Total: 12.00")
+            assert page.after_step == 1
+        } else {
+            assert false
+        }
+    }
+}

@@ -15,7 +15,7 @@ account, and never opens a network port. **Early and experimental.**
 ## How it works
 
 `record` opens your app in a separate Chrome with an empty profile. It saves what you do, every
-reply the page receives, and any script errors, all in one `.relive` file.
+reply the page receives, any script errors and what the page showed last, all in one `.relive` file.
 
 `replay` repeats those steps in a fresh Chrome and answers every request from the file. Whoever
 opens it needs relive and Chrome, but not your server, database or code.
@@ -24,7 +24,7 @@ opens it needs relive and Chrome, but not your server, database or code.
 |---|---|
 | `relive record URL [FILE]` | Record a bug. The default file is `bug.relive`. |
 | `relive replay [FILE]` | Replay it in a window. |
-| `relive replay [FILE] --headless` | Replay without a window. Exits 0 if the same error happens, 1 if not. |
+| `relive replay [FILE] --headless` | Replay without a window. Exits 0 if the same errors happen and the page ends up the same, 1 if not. |
 | `relive show [FILE]` | List the steps, replies and errors in a file. |
 | `relive doctor` | Check that Chrome works with relive. |
 
@@ -49,7 +49,10 @@ python3 examples/cart/server.py
 ## Limits today
 
 - Tested on macOS (Apple silicon) and Linux (x86-64), not on Windows
-- Only script errors are compared, so a page that merely looks wrong is not detected
+- Only script errors, text and form fields are compared, so wrong colors, images or layout are not
+  detected
+- The final page is not compared if the tab is closed within about a quarter of a second of the last
+  step
 - Dates, time zones and random numbers are not repeated inside workers
 - Server-sent events, file uploads and extra tabs are not recorded
 
