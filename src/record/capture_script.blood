@@ -17,8 +17,12 @@ priv const CAPTURE_SCRIPT: str = r#"(() => {
     if (navigationType === "traverse") send("traverse", "", userInitiated ? "user" : "page");
   });
   // Some editors write a new document into their frame, which removes all listeners.
-  new MutationObserver(() => { for (const [kind, react] of heard) addEventListener(kind, react, true); })
-    .observe(document, { childList: true });
+  const editors = new MutationObserver(() => { for (const [kind, react] of heard) addEventListener(kind, react, true); });
+  const watch = () => editors.observe(document, { childList: true });
+  watch();
+  // If someone looked into the frame while it was still empty, the real document comes later. The window
+  // only hears about that one once it is complete.
+  on("readystatechange", watch);
   // `instanceof` fails for elements of another frame, so nodes are told apart by their type.
   const isElement = (it) => it.nodeType === Node.ELEMENT_NODE;
   // The component around an element inside a shadow root, or null.

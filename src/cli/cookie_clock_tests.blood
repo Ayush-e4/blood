@@ -1,0 +1,46 @@
+/// Cookies that a page's own script sets, in a replay long after the recording.
+namespace relive.cli
+
+/// Throws the names of the cookies that are left in the end.
+priv const JAR: str = r#"<script>(async () => {
+  const at = (ms) => new Date(Date.now() + ms).toUTCString(), hour = 3600e3;
+  document.cookie = "hour=1; path=/; expires=" + at(hour);
+  document.cookie = "dashes=1; Expires = " + at(hour).replace(/(\d) ([A-Z]\w+) /, "$1-$2-") + "; path=/";
+  document.cookie = "age=1; max-age=3600";
+  document.cookie = "both=1; max-age=3600; expires=" + at(-hour);
+  document.cookie = "never=1; expires=Fri, 31 Dec 9999 23:59:59 GMT";
+  for (const date of [at(0), at(-hour), "Thu, 01 Jan 1970 00:00:00 GMT", "Thu, 01-Jan-70 00:00:01 GMT"]) {
+    document.cookie = "deleted=1; expires=" + at(hour);
+    document.cookie = "deleted=; expires=" + date;
+    if (document.cookie.includes("deleted")) throw new Error("Not deleted by " + date);
+  }
+  await cookieStore.set({ name: "stored", value: "1", expires: Date.now() + hour });
+  await cookieStore.set("simple", "1");
+  await cookieStore.set({ name: "removed", value: "1", expires: Date.now() + hour });
+  await cookieStore.set({ name: "removed", value: "", expires: Date.now() - hour });
+  document.cookie = "short=1; expires=" + at(2000);
+  const frame = document.createElement("iframe");
+  frame.srcdoc = `<script>document.cookie = "frame=1; path=/; expires=${at(hour)}"<\/script>`;
+  document.body.append(frame);
+  await new Promise((done) => { frame.onload = done; });
+  while (document.cookie.includes("short")) await new Promise((done) => setTimeout(done, 100));
+  throw new Error(document.cookie.split("; ").map((cookie) => cookie.split("=")[0]).sort());
+})()</script>"#
+
+@tag("chrome") @timeout(ms: 60000)
+test "cookies last as long as when recorded, and are still deleted" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        let saved = relive.recording.Recording.new("http://localhost/")
+        saved.started_wall_ms = 1_709_121_600_000
+        saved.time_zone = "Pacific/Kiritimati"
+        saved.locale = "de-DE"
+        saved.responses = [text_reply("http://localhost/", "text/html", "<!doctype html><body>$JAR")]
+        saved.errors = ["Error: age,both,dashes,frame,hour,never,simple,stored"]
+        saved.last_error_ms = 5_000
+        saved.save(file)?
+        assert try_run(["replay", file, "--headless"])?.text == "Same bug again: ${saved.errors[0]}\n"
+    }
+}
