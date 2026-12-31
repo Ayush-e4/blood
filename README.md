@@ -71,7 +71,9 @@ python3 examples/cart/server.py
   middle, and typing inside is usually lost
 - In rich text editors, text or files dropped with the mouse, pasted files, and undo or formatting from
   Chrome's own menu are not repeated. Shortcuts such as Cmd+B only work if the replay runs on the same
-  kind of system as the recording. Editors inside an iframe are not recorded
+  kind of system as the recording.
+- Frames that show another site are not recorded. In other frames, random numbers and WebSockets are not
+  repeated
 - Server-sent events, file uploads and extra tabs are not recorded
 - Service workers are not installed, so bugs in offline modes and push messages cannot be recorded
 

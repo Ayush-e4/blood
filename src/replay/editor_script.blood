@@ -5,7 +5,11 @@ namespace relive.replay
 /// Returns null if the element cannot be edited yet.
 pub const ENTER_EDITOR: str = r#"((el) => {
   if (!el?.isContentEditable) return null;
-  if (!el.contains(el.getRootNode().activeElement)) el.focus();
+  let there = el.contains(el.getRootNode().activeElement);
+  for (let at = el, frame; there && (frame = at.ownerDocument.defaultView?.frameElement); at = frame) {
+    there = frame.getRootNode().activeElement === frame;
+  }
+  if (!there) el.focus();
   return true;
 })"#
 
@@ -31,47 +35,47 @@ pub const CARET: str = r#"((el, { anchor, focus }) => {
   };
 })"#
 
-/// Called with an element, its middle and what `CARET` returned. Returns where to click so that the
+/// Called with an element, `IN_PAGE`, its middle and what `CARET` returned. Returns where to click so that the
 /// caret lands in its recorded place, or the middle. Fonts differ between computers, so the place is
 /// looked up in the text. The click then also selects what was selected, such as a word.
-pub const AIM: str = r#"((el, middle, { editor, end, select }) => {
+pub const AIM: str = r#"((el, inPage, middle, { editor, end, select }) => {
   if (!middle) return null;
-  addEventListener("click", select, { capture: true, once: true });
+  el.ownerDocument.defaultView.addEventListener("click", select, { capture: true, once: true });
   const [node, offset] = end() ?? [];
   if (!node) return middle;
-  const range = document.createRange();
+  const range = el.ownerDocument.createRange();
   range.setStart(node, offset);
   const around = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
   around.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
   const next = node.childNodes[offset];
-  const box = range.getClientRects()[0] ?? (next instanceof Element ? next : around).getBoundingClientRect();
+  const box = range.getClientRects()[0] ?? (next?.nodeType === Node.ELEMENT_NODE ? next : around).getBoundingClientRect();
   const y = box.y + box.height / 2;
   // At the edge of the element, a neighbor may be in the way.
   const x = [box.x, box.x - 1, box.x + 1].find((x) => el.contains(editor.getRootNode().elementFromPoint(x, y)));
-  return x === undefined ? middle : { x, y };
+  return x === undefined ? middle : inPage(el, { x, y });
 })"#
 
 /// Called with an editor, a text and its formatted version or nothing. Pastes without the clipboard.
 pub const PASTE: str = r#"((el, text, html) => {
   const root = el.getRootNode(), at = root.getSelection().focusNode, data = new DataTransfer();
-  const target = !el.contains(at) ? el : at instanceof Element ? at : at.parentElement;
+  const target = !el.contains(at) ? el : at.nodeType === Node.ELEMENT_NODE ? at : at.parentElement;
   data.setData("text/plain", text);
   if (html) data.setData("text/html", html);
   const all = { bubbles: true, cancelable: true, composed: true };
   if (!target.dispatchEvent(new ClipboardEvent("paste", { ...all, clipboardData: data }))) return true;
   if (!target.dispatchEvent(new InputEvent("beforeinput", { ...all, inputType: "insertFromPaste", dataTransfer: data }))) return true;
-  if (html && el.contentEditable !== "plaintext-only") document.execCommand("insertHTML", false, html);
-  else document.execCommand("insertText", false, text);
+  if (html && el.contentEditable !== "plaintext-only") el.ownerDocument.execCommand("insertHTML", false, html);
+  else el.ownerDocument.execCommand("insertText", false, text);
   return true;
 })"#
 
 /// Called with an editor. Cuts the selected text without the clipboard.
 pub const CUT: str = r#"((el) => {
   const chosen = el.getRootNode().getSelection(), at = chosen.focusNode;
-  const target = !el.contains(at) ? el : at instanceof Element ? at : at.parentElement;
+  const target = !el.contains(at) ? el : at.nodeType === Node.ELEMENT_NODE ? at : at.parentElement;
   const all = { bubbles: true, cancelable: true, composed: true };
   if (!target.dispatchEvent(new ClipboardEvent("cut", { ...all, clipboardData: new DataTransfer() }))) return true;
   if (chosen.isCollapsed) return true;
-  if (target.dispatchEvent(new InputEvent("beforeinput", { ...all, inputType: "deleteByCut" }))) document.execCommand("delete");
+  if (target.dispatchEvent(new InputEvent("beforeinput", { ...all, inputType: "deleteByCut" }))) el.ownerDocument.execCommand("delete");
   return true;
 })"#

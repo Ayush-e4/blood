@@ -6,9 +6,9 @@ namespace relive.replay
 priv fn ready(step: relive.recording.Step, still: bool) -> str {
     let target = element(step.selector)
     if step.is_typing() { return "$ENTER_EDITOR($target)" }
-    let .Some(caret) = step.caret else { return "$FIND($target,$still)" }
+    let .Some(caret) = step.caret else { return "$FIND($target,$IN_PAGE,$still)" }
     let there = std.json.encode(caret)
-    "(async (el) => el?.isContentEditable ? $AIM(el, await $FIND(el,$still), $CARET(el, $there)) : $FIND(el,$still))($target)"
+    "(async (el, inPage) => el?.isContentEditable ? $AIM(el, inPage, await $FIND(el,inPage,$still), $CARET(el, $there)) : $FIND(el,inPage,$still))($target,$IN_PAGE)"
 }
 
 /// What macOS does itself for some keys with Cmd. Chrome has to be told.

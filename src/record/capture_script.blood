@@ -5,16 +5,26 @@ namespace relive.record
 pub const BINDING: str = "__relive_step"
 
 /// A selector is normal CSS, or several joined by ` >>> `, which means "inside that element's open
-/// shadow root". Closed shadow roots cannot be seen from here, so their component is named instead.
+/// shadow root", or inside that frame. Closed shadow roots cannot be seen from here, so their
+/// component is named instead. Each frame runs the script itself.
 pub const CAPTURE_SCRIPT: str = r#"(() => {
-  if (window.top !== window) return;
+  // Frames of other sites have no `frameElement`. The page cannot reach into them, so nor can a replay.
+  for (let at = window; at !== window.top; at = at.parent) if (!at.frameElement) return;
+  const heard = [];
+  const on = (kind, react) => { heard.push([kind, react]); addEventListener(kind, react, true); };
+  // Some editors write a new document into their frame, which removes all listeners.
+  new MutationObserver(() => { for (const [kind, react] of heard) addEventListener(kind, react, true); })
+    .observe(document, { childList: true });
+  // `instanceof` fails for elements of another frame, so nodes are told apart by their type.
+  const isElement = (it) => it.nodeType === Node.ELEMENT_NODE;
   // The component around an element inside a shadow root, or null.
-  const hostOf = (el) => { const root = el.getRootNode(); return root instanceof ShadowRoot ? root.host : null; };
+  const hostOf = (el) => { const root = el.getRootNode(); return root.nodeType === Node.DOCUMENT_FRAGMENT_NODE ? root.host ?? null : null; };
   // React numbers its ids in the order in which it draws, as `:r1a:`, `«r1a»` or `_r_1a_`. On a slower
   // computer the same id may be on another element.
   const isCounted = (value) => /:r[0-9a-z]+:|«r[0-9a-z]+»|_r_[0-9a-z]+_/i.test(value ?? "");
   const selectorOf = (el) => {
-    const root = el.getRootNode(), host = hostOf(el), outside = host ? selectorOf(host) + " >>> " : "";
+    const root = el.getRootNode(), host = hostOf(el), around = host ?? el.ownerDocument.defaultView?.frameElement;
+    const outside = around ? selectorOf(around) + " >>> " : "";
     const unique = (s) => { try { return root.querySelectorAll(s).length === 1; } catch { return false; } };
     for (const name of ["data-testid", "data-test", "id", "name", "aria-label"]) {
       const value = el.getAttribute(name);
@@ -23,7 +33,7 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
       if (s && unique(s)) return outside + s;
     }
     const parts = [];
-    for (let at = el; at && at !== document.documentElement; at = at.parentElement) {
+    for (let at = el; at && at !== el.ownerDocument.documentElement; at = at.parentElement) {
       const same = at.parentNode ? [...at.parentNode.children].filter((c) => c.tagName === at.tagName) : [at];
       parts.unshift(at.tagName.toLowerCase() + ":nth-of-type(" + (same.indexOf(at) + 1) + ")");
     }
@@ -39,8 +49,13 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
   const sized = (el) => el.tagName === "SLOT" ? sized(el.parentElement || hostOf(el)) : el;
   // Text that can be edited in place, as in rich text editors. They keep their own copy of the text
   // and want real keys, so typing there is reported key by key.
-  const isRich = (el) => el instanceof Element && !/^(input|textarea|select)$/i.test(el.tagName) && el.isContentEditable;
+  const isRich = (el) => isElement(el) && !/^(input|textarea|select)$/i.test(el.tagName) && el.isContentEditable;
   const editorOf = (el) => { while (el.parentElement?.isContentEditable) el = el.parentElement; return el; };
+  // Below its text, a page that is one big editor is not part of the editor, but a click still goes there.
+  const hitBy = (event) => {
+    const [hit] = event.composedPath();
+    return hit === document.documentElement && document.body?.isContentEditable ? document.body : hit;
+  };
   const clickable = (hit) => {
     const around = hit.closest("button,a,input,select,textarea,label,[role=button]");
     if (isRich(hit)) return around && isRich(around) ? around : hit;
@@ -64,22 +79,22 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
   // Some menus open while the button goes down and then cover the page, so that the click hits
   // something else. If the pointer has moved, the user may have changed their mind.
   let pressed = null;
-  addEventListener("pointerdown", (event) => {
-    const hit = event.composedPath()[0];
-    if (!(hit instanceof Element)) return void (pressed = null);
+  on("pointerdown", (event) => {
+    const hit = hitBy(event);
+    if (!isElement(hit)) return void (pressed = null);
     const el = clickable(hit);
     pressed = { el, selector: selectorOf(el), x: event.clientX, y: event.clientY, editor: isRich(hit) ? editorOf(hit) : null };
-  }, true);
+  });
   const isPressed = (event) => event.isTrusted && pressed
     && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 10;
-  addEventListener("pointerup", (event) => {
+  on("pointerup", (event) => {
     // No click follows when the element is gone.
     if (isPressed(event) && !pressed.el.isConnected) send("click", pressed.selector);
-  }, true);
+  });
   let enteredAt = -1e9, label = null, labelAt = -1e9, field = null, fieldAt = -1e9;
-  addEventListener("click", (event) => {
-    const now = performance.now(), hit = event.composedPath()[0];
-    if (!(hit instanceof Element)) return;
+  on("click", (event) => {
+    const now = performance.now(), hit = hitBy(event);
+    if (!isElement(hit)) return;
     // Enter in a form also clicks its button, and a label also clicks its field.
     if (event.isTrusted && event.detail === 0 && now - enteredAt < 50) return;
     if (label && now - labelAt < 50 && label.control === hit) return;
@@ -89,24 +104,24 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     const caret = editor ? caretOf(editor) : undefined;
     if (event.detail > 0 && isPressed(event)) send("click", pressed.selector, "", { caret });
     else report("click", caret && !editor.contains(hit) ? editor : clickable(hit), "", { caret });
-  }, true);
-  addEventListener("input", (event) => {
+  });
+  on("input", (event) => {
     const now = performance.now(), target = event.composedPath()[0];
-    if (!(target instanceof Element)) return;
+    if (!isElement(target)) return;
     // Components often repeat the event of the field inside them.
     if (now - fieldAt < 50 && isInside(field, target)) return;
     field = target; fieldAt = now;
     if (isRich(target)) return;
     if (target.tagName === "SELECT") report("select", target, target.value);
     else if ("value" in target && !ticks(target)) report("input", target, target.value);
-  }, true);
-  addEventListener("keydown", (event) => {
+  });
+  on("keydown", (event) => {
     const target = event.composedPath()[0];
     if (isRich(target)) return void (event.isTrusted && press(event, target));
     if (event.key !== "Enter" || target.tagName !== "INPUT") return;
     enteredAt = performance.now();
     report("enter", target);
-  }, true);
+  });
   // The key being held in an editor. What the editor is asked to do meanwhile comes from that key.
   let held = null;
   const pressKey = (target, value, key) => report("key", editorOf(target), value, { key });
@@ -126,11 +141,11 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     const modifiers = (helps ? 0 : altKey * 1 + ctrlKey * 2 + metaKey * 4) + shiftKey * 8;
     pressKey(target, key, { code, key_code: keyCode, modifiers });
   };
-  addEventListener("keyup", () => { held = null; }, true);
-  const inEditor = (kind, react) => addEventListener(kind, (event) => {
+  on("keyup", () => { held = null; });
+  const inEditor = (kind, react) => on(kind, (event) => {
     const target = event.composedPath()[0];
     if (event.isTrusted && isRich(target)) react(event, editorOf(target));
-  }, true);
+  });
   // Phones, emoji pickers and corrections change text without a key.
   const KEYS = {
     insertParagraph: ["Enter", 13, 0], insertLineBreak: ["Enter", 13, 8],
@@ -153,11 +168,11 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
   // Letters made of several keys. Chrome does not mark the end as the user's doing, only the start.
   let composing = false;
   inEditor("compositionstart", () => { composing = true; });
-  addEventListener("compositionend", (event) => {
+  on("compositionend", (event) => {
     const target = event.composedPath()[0];
     if (composing && isRich(target) && event.data) report("insert", editorOf(target), event.data);
     composing = false;
-  }, true);
+  });
   inEditor("cut", (event, editor) => report("cut", editor));
   inEditor("paste", (event, editor) => {
     const text = event.clipboardData.getData("text/plain"), html = event.clipboardData.getData("text/html");
