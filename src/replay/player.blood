@@ -32,6 +32,8 @@ pub struct Player {
     priv lag_ms: u64
     priv active_at: u64
     priv hurry: bool
+    /// The newest answer to a question the page was asked.
+    priv answer: Option<relive.cdp.Message>
     /// The field being typed in, or empty.
     priv typing_in: str
 }
@@ -67,7 +69,7 @@ pub fn Player.start(mut b: relive.cdp.Browser, session: str, recording: relive.r
     let started = std.sys.Clock.now()
     b.send(session, "Page.navigate", "{\"url\":${std.json.encode(recording.start_url)}}")?
     Player {
-        session: session.clone(), errors: [], page: [], started, lag_ms: 0, active_at: started, hurry: false, typing_in: "",
+        session: session.clone(), errors: [], page: [], started, lag_ms: 0, active_at: started, hurry: false, typing_in: "", answer: .None,
         answers: Answers.new(recording.responses.clone(), std.num.max(recording.started_wall_ms, 0).to_u64()),
         sockets: Sockets.new(recording.sockets.clone()),
         dialogs: Dialogs.new(recording.dialogs.clone()),
@@ -104,8 +106,12 @@ pub fn Player.run(mut p: Player, mut b: relive.cdp.Browser, time: u64)
         let now = std.sys.Clock.now()
         if now >= end { return }
         if b.next_event(std.num.min(end - now, TICK))? is .Some(event) {
-            handle(mut p, mut b, event)?
-            p.active_at = std.sys.Clock.now()
+            if event.id > 0 {
+                p.answer = .Some(event)
+            } else {
+                handle(mut p, mut b, event)?
+                p.active_at = std.sys.Clock.now()
+            }
         }
         let at = p.now_ms()
         p.answers.send_due(mut b, p.session, p.sockets.step, at, p.hurry)?
@@ -131,11 +137,12 @@ priv fn wait_for_turn(mut p: Player, mut b: relive.cdp.Browser, at_ms: u64)
 priv fn evaluate(mut p: Player, mut b: relive.cdp.Browser, script: str) -> Option<str>
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     let params = "{\"returnByValue\":true,\"expression\":${std.json.encode(script)}}"
-    b.ask(p.session, "Runtime.evaluate", params)?
+    let id = b.ask(p.session, "Runtime.evaluate", params)?
     let deadline = std.sys.Clock.now() + ANSWER_LIMIT
     while std.sys.Clock.now() < deadline {
         p.run(mut b, MILLI)?
-        if b.take_reply() is .Some(reply) {
+        if p.answer is .Some(reply) {
+            if reply.id != id { continue }
             if !reply.error.is_empty() { return .None }
             let result = std.json.Cursor.new(std.bytes.of_str(reply.body)).field("result")?
             let .Some(value) = result.get_field("value")? else { return .None }

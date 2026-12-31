@@ -121,6 +121,13 @@ test "a slow reply still arrives after a newer one" {
 }
 
 @tag("chrome") @timeout(ms: 60000)
+test "a quick reply is not held back while a slow one is still arriving" {
+    provide { std.sys.Host } {
+        assert search_bug(["stock.click()"], 150)?.contains("Same bug again: Error: The total came before the list")
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
 test "a click still comes before the data has loaded" {
     provide { std.sys.Host } {
         assert search_bug(["profile.click()"], 150)?.contains("Same bug again: TypeError")

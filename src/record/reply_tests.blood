@@ -1,0 +1,104 @@
+namespace relive.record
+
+priv const CLOSE_TAB: str = "Page.close"
+
+/// Where the reply for the address ending in `path` is, once it has been saved.
+priv fn find_reply(r: relive.recording.Recording, path: str) -> Option<u64> {
+    for i in 0..r.responses.len() {
+        if r.responses[i].url.ends_with(path) { return .Some(i) }
+    }
+    .None
+}
+
+/// Runs until the reply for `path` is saved or the tab is closed.
+priv fn wait_for(mut r: Recorder, mut b: relive.cdp.Browser, path: str)
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    while find_reply(r.recording, path) is .None {
+        if !r.turn(mut b)? { return }
+    }
+}
+
+/// Runs `script` in the search sample, then `method` once `/api/total` is saved, and records until
+/// `last` is saved too.
+priv fn record_search(script: str, method: str, params: str, last: str) -> relive.recording.Recording
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
+    fails { relive.cdp.Error, std.Malformed, std.json.Bad, std.sys.IoError } {
+    let shop = relive.sample.Sample.open("search")?
+    defer shop.close()
+    let profile = std.r#test.TempDir.with_prefix("relive")?
+    defer std.r#test.TempDir.close_quiet(move profile)
+    let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile.path(), true)?
+    defer browser.close()
+    let session = browser.attach()?
+    let recorder = Recorder.start(mut browser, session, shop.url())?
+    wait_for(mut recorder, mut browser, "/api/user")?
+    browser.send(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(script)}}")?
+    wait_for(mut recorder, mut browser, "/api/total")?
+    // The body of `/api/list` takes a second, so it is still on its way.
+    assert find_reply(recorder.recording, "/api/list") is .None
+    browser.send(session, method, params)?
+    wait_for(mut recorder, mut browser, last)?
+    if method != CLOSE_TAB { browser.send(session, CLOSE_TAB, "{}")? }
+    recorder.watch(mut browser)?
+    recorder.finish()
+    recorder.recording.clone()
+}
+
+priv const LIST_THEN_TOTAL: str = "limit = new AbortController(); fetch('/api/list', { signal: limit.signal }); setTimeout(() => fetch('/api/total'), 20)"
+
+@tag("chrome") @timeout(ms: 60000)
+test "replies are saved in the order and at the time the page got them" {
+    provide { std.sys.Host } {
+        let r = record_search(LIST_THEN_TOTAL, "Runtime.evaluate", "{\"expression\":\"tour.click()\"}", "/api/list")?
+        let .Some(total) = find_reply(r, "/api/total") else { assert false; return }
+        let .Some(list) = find_reply(r, "/api/list") else { assert false; return }
+        assert total < list
+        assert r.responses[total].at_ms <= r.responses[list].at_ms
+        assert r.steps.len() == 1
+        assert r.responses[total].after_step == 0
+        assert r.responses[list].after_step == 1
+        assert !r.responses[list].unanswered
+        assert r.responses[list].body_base64 == std.enc.base64_str(std.bytes.of_str("[\"pen\", \"mug\"]"), .Standard)
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a reply still arriving when the tab closes counts as unanswered" {
+    provide { std.sys.Host } {
+        let r = record_search(LIST_THEN_TOTAL, CLOSE_TAB, "{}", "/api/list")?
+        let lists = [reply.unanswered for reply in r.responses if reply.url.ends_with("/api/list")]
+        assert lists == [true]
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a request cancelled while its reply is arriving counts as unanswered, once" {
+    provide { std.sys.Host } {
+        let cancel = "{\"expression\":\"limit.abort(); setTimeout(() => fetch('/api/job'), 20)\"}"
+        let r = record_search(LIST_THEN_TOTAL, "Runtime.evaluate", cancel, "/api/job")?
+        let lists = [reply.unanswered for reply in r.responses if reply.url.ends_with("/api/list")]
+        assert lists == [true]
+        assert find_reply(r, "/api/job") is .Some(_)
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a live stream reaches the page while it is still open" {
+    provide { std.sys.Host } {
+        let script = "new EventSource('/api/news').onmessage = () => fetch('/api/total')"
+        let r = record_search(script, CLOSE_TAB, "{}", "/api/total")?
+        let .Some(news) = find_reply(r, "/api/news") else { assert false; return }
+        assert r.responses[news].body_base64 == ""
+        assert !r.responses[news].unanswered
+    }
+}
+
+test "only a cancelled request stops waiting for its body" {
+    let response = read_reply("{\"request\":{\"url\":\"http://a/b\"}}")?
+    let arriving: Vec<Arriving> = [Arriving { asked: 1, id: "f", network_id: "n", response }]
+    forget_cancelled(mut arriving, "{\"requestId\":\"other\",\"canceled\":true}")?
+    forget_cancelled(mut arriving, "{\"requestId\":\"n\",\"canceled\":false}")?
+    assert arriving.len() == 1
+    forget_cancelled(mut arriving, "{\"requestId\":\"n\",\"canceled\":true}")?
+    assert arriving.is_empty()
+}

@@ -33,16 +33,25 @@ class Search(http.server.BaseHTTPRequestHandler):
             answer = {"steps": ["done"] * Search.polls if Search.polls < 3 else None}
         elif url.path == "/api/report":
             time.sleep(1.2)
+        elif url.path == "/api/list":
+            return self.reply("application/json", b'["pen", "mug"]', pause=1)
+        elif url.path == "/api/news":
+            return self.reply("text/event-stream", b"data: 1\n\ndata: 2\n\n", pause=60)
+        elif url.path == "/api/total":
+            answer = {"total": 2}
         self.reply("application/json", json.dumps(answer).encode())
 
-    def reply(self, kind, body, cookies=()):
+    def reply(self, kind, body, cookies=(), pause=0):
         self.send_response(200)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         for cookie in cookies:
             self.send_header("Set-Cookie", cookie)
         self.end_headers()
-        self.wfile.write(body)
+        # Half of the body now, the rest later.
+        self.wfile.write(body[: len(body) // 2])
+        time.sleep(pause)
+        self.wfile.write(body[len(body) // 2 :])
 
     def log_message(self, *args):
         pass
