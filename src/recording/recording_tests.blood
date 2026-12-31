@@ -45,3 +45,27 @@ test "explains files it cannot use" {
         assert load_error("/bad.relive").contains("not a relive recording")
     }
 }
+
+test "typing in an editor is one readable action, and recordings without it still load" {
+    provide { std.sys.MemFs } {
+        let r = Recording.new("http://localhost/")
+        for name in ["H", "i", "Backspace", "Backspace", " "] {
+            let key = Key { code: "", key_code: 0, modifiers: 0 }
+            r.steps.push(Step { kind: "key", selector: "#a", value: name.clone(), at_ms: 1, key: .Some(key) })
+        }
+        r.steps.push(Step { kind: "insert", selector: "#a", value: "é\"", at_ms: 1 })
+        r.steps.push(Step { kind: "paste", selector: "#a", value: "x", at_ms: 1, html: "<b>x</b>" })
+        r.steps.push(Step { kind: "key", selector: "#b", value: "b", at_ms: 1, key: .Some(Key { code: "", key_code: 0, modifiers: CONTROL + SHIFT }) })
+        r.steps.push(typed("#b", "plain"))
+        assert !r.steps[0].is_command() && r.steps[2].is_command() && r.steps[7].is_command()
+        let actions = r.actions()
+        assert actions.len() == 3
+        assert actions[0].kind == "type"
+        assert actions[0].value == "\"Hi\", Backspace x2, \" é\\\"\", paste \"x\""
+        assert actions[1].value == "Ctrl+Shift+B"
+        assert actions[2].value == "plain"
+        assert std.json.encode(typed("#a", "x")) == "{\"kind\":\"input\",\"selector\":\"#a\",\"value\":\"x\",\"at_ms\":1}"
+        r.save("/bug.relive")?
+        assert std.json.encode(load("/bug.relive")?) == std.json.encode(r)
+    }
+}

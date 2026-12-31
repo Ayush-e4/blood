@@ -29,16 +29,38 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     }
     return outside + [host ? ":host" : "html", ...parts].join(" > ");
   };
-  const send = (kind, selector, value = "") => window.__relive_step(JSON.stringify({ kind, selector, value, at_ms: 0 }));
-  const report = (kind, el, value) => send(kind, selectorOf(el), value);
+  const send = (kind, selector, value = "", more = {}) => window.__relive_step(JSON.stringify({ kind, selector, value, at_ms: 0, ...more }));
+  const report = (kind, el, value, more) => send(kind, selectorOf(el), value, more);
   const ticks = (el) => ["checkbox", "radio", "file"].includes(el.type);
   const isInside = (el, host) => !!el && (hostOf(el) === host || isInside(hostOf(el), host));
   // An icon is often a component of its own, inside the button that people mean.
   const buttonAround = (el) => el && (el.closest("button,a") || buttonAround(hostOf(el)));
   // Text given to a component sits in a slot, which has no size and so cannot be clicked.
   const sized = (el) => el.tagName === "SLOT" ? sized(el.parentElement || hostOf(el)) : el;
-  const clickable = (hit) => hit.closest("button,a,input,select,textarea,label,[role=button]")
-    || buttonAround(hostOf(hit)) || sized(hit);
+  // Text that can be edited in place, as in rich text editors. They keep their own copy of the text
+  // and want real keys, so typing there is reported key by key.
+  const isRich = (el) => el instanceof Element && !/^(input|textarea|select)$/i.test(el.tagName) && el.isContentEditable;
+  const editorOf = (el) => { while (el.parentElement?.isContentEditable) el = el.parentElement; return el; };
+  const clickable = (hit) => {
+    const around = hit.closest("button,a,input,select,textarea,label,[role=button]");
+    if (isRich(hit)) return around && isRich(around) ? around : hit;
+    return around || buttonAround(hostOf(hit)) || sized(hit);
+  };
+  // A place in the text: which child to enter at each level, then how far to go in there.
+  const placeOf = (editor, node, offset) => {
+    const place = [offset];
+    for (; node !== editor; node = node.parentNode) {
+      if (!node?.parentNode) return null;
+      place.unshift([...node.parentNode.childNodes].indexOf(node));
+    }
+    return place;
+  };
+  const caretOf = (editor) => {
+    const chosen = editor.getRootNode().getSelection?.();
+    const anchor = chosen?.anchorNode && placeOf(editor, chosen.anchorNode, chosen.anchorOffset);
+    const focus = anchor && placeOf(editor, chosen.focusNode, chosen.focusOffset);
+    return focus ? { anchor, focus } : undefined;
+  };
   // Some menus open while the button goes down and then cover the page, so that the click hits
   // something else. If the pointer has moved, the user may have changed their mind.
   let pressed = null;
@@ -46,7 +68,7 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     const hit = event.composedPath()[0];
     if (!(hit instanceof Element)) return void (pressed = null);
     const el = clickable(hit);
-    pressed = { el, selector: selectorOf(el), x: event.clientX, y: event.clientY };
+    pressed = { el, selector: selectorOf(el), x: event.clientX, y: event.clientY, editor: isRich(hit) ? editorOf(hit) : null };
   }, true);
   const isPressed = (event) => event.isTrusted && pressed
     && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 10;
@@ -62,8 +84,11 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     if (event.isTrusted && event.detail === 0 && now - enteredAt < 50) return;
     if (label && now - labelAt < 50 && label.control === hit) return;
     label = hit.closest("label"); labelAt = now;
-    if (event.detail > 0 && isPressed(event)) send("click", pressed.selector);
-    else report("click", clickable(hit));
+    // The button that went down in an editor chose a place or some text there, wherever it came up.
+    const editor = event.isTrusted && event.detail > 0 && pressed?.editor?.isConnected ? pressed.editor : null;
+    const caret = editor ? caretOf(editor) : undefined;
+    if (event.detail > 0 && isPressed(event)) send("click", pressed.selector, "", { caret });
+    else report("click", caret && !editor.contains(hit) ? editor : clickable(hit), "", { caret });
   }, true);
   addEventListener("input", (event) => {
     const now = performance.now(), target = event.composedPath()[0];
@@ -71,14 +96,71 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     // Components often repeat the event of the field inside them.
     if (now - fieldAt < 50 && isInside(field, target)) return;
     field = target; fieldAt = now;
+    if (isRich(target)) return;
     if (target.tagName === "SELECT") report("select", target, target.value);
-    else if (target.isContentEditable) report("input", target, target.textContent);
     else if ("value" in target && !ticks(target)) report("input", target, target.value);
   }, true);
   addEventListener("keydown", (event) => {
     const target = event.composedPath()[0];
+    if (isRich(target)) return void (event.isTrusted && press(event, target));
     if (event.key !== "Enter" || target.tagName !== "INPUT") return;
     enteredAt = performance.now();
     report("enter", target);
   }, true);
+  // The key being held in an editor. What the editor is asked to do meanwhile comes from that key.
+  let held = null;
+  const pressKey = (target, value, key) => report("key", editorOf(target), value, { key });
+  const press = (event, target) => {
+    const { key, code, keyCode, altKey, ctrlKey, metaKey, shiftKey } = event, command = ctrlKey || metaKey;
+    held = null;
+    // Some letters take several keys. They are reported once they are finished.
+    if (event.isComposing || keyCode === 229 || /^(Dead|Process|Unidentified)$/.test(key)) return;
+    if (/^(Shift|Control|Alt|AltGraph|Meta|OS|Fn|FnLock|CapsLock|NumLock|ScrollLock)$/.test(key)) return;
+    // Copy, cut and paste. A replay must not touch the clipboard, so what they do is reported instead.
+    if (command && !altKey && (keyCode === 86 || (!shiftKey && (keyCode === 67 || keyCode === 88)))) return;
+    if ((keyCode === 45 && (ctrlKey || shiftKey)) || (keyCode === 46 && shiftKey && !command)) return;
+    held = key;
+    // AltGr, and Option on a Mac, only help to write a letter.
+    const helps = [...key].length === 1 && (event.getModifierState("AltGraph")
+      || (altKey && !command && navigator.platform.startsWith("Mac")));
+    const modifiers = (helps ? 0 : altKey * 1 + ctrlKey * 2 + metaKey * 4) + shiftKey * 8;
+    pressKey(target, key, { code, key_code: keyCode, modifiers });
+  };
+  addEventListener("keyup", () => { held = null; }, true);
+  const inEditor = (kind, react) => addEventListener(kind, (event) => {
+    const target = event.composedPath()[0];
+    if (event.isTrusted && isRich(target)) react(event, editorOf(target));
+  }, true);
+  // Phones, emoji pickers and corrections change text without a key.
+  const KEYS = {
+    insertParagraph: ["Enter", 13, 0], insertLineBreak: ["Enter", 13, 8],
+    deleteContentBackward: ["Backspace", 8, 0], deleteContentForward: ["Delete", 46, 0],
+  };
+  inEditor("beforeinput", (event, editor) => {
+    const { inputType, data } = event;
+    if (event.isComposing || (held !== null && (inputType !== "insertText" || data === held))) return;
+    if (KEYS[inputType]) {
+      const [name, key_code, modifiers] = KEYS[inputType];
+      return pressKey(editor, name, { code: name, key_code, modifiers });
+    }
+    if (inputType === "insertText" && data) return report("insert", editor, data);
+    if (inputType !== "insertReplacementText") return;
+    const text = data ?? event.dataTransfer?.getData("text/plain"), [range] = event.getTargetRanges();
+    const anchor = range && placeOf(editor, range.startContainer, range.startOffset);
+    const focus = anchor && placeOf(editor, range.endContainer, range.endOffset);
+    if (text) report("insert", editor, text, focus ? { caret: { anchor, focus } } : {});
+  });
+  // Letters made of several keys. Chrome does not mark the end as the user's doing, only the start.
+  let composing = false;
+  inEditor("compositionstart", () => { composing = true; });
+  addEventListener("compositionend", (event) => {
+    const target = event.composedPath()[0];
+    if (composing && isRich(target) && event.data) report("insert", editorOf(target), event.data);
+    composing = false;
+  }, true);
+  inEditor("cut", (event, editor) => report("cut", editor));
+  inEditor("paste", (event, editor) => {
+    const text = event.clipboardData.getData("text/plain"), html = event.clipboardData.getData("text/html");
+    if (text || html) report("paste", editor, text, { html });
+  });
 })()"#

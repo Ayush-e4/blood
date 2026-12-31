@@ -1,0 +1,86 @@
+/// Typing in rich text editors, which is recorded key by key.
+namespace relive.recording
+
+pub const ALT: u64 = 1
+pub const CONTROL: u64 = 2
+pub const META: u64 = 4
+pub const SHIFT: u64 = 8
+
+/// The rest of what a page is told about a key.
+@derive(std.Json)
+pub struct Key {
+    /// The place on the keyboard, such as `KeyA`.
+    pub code: str
+    pub key_code: u64
+    /// The keys held with it, added up.
+    pub modifiers: u64
+}
+
+/// The selected text of an editor, or just the caret if both places are the same. A place says which
+/// child to enter at each level, and last how far to go in there.
+@derive(std.Json)
+pub struct Caret {
+    pub anchor: Vec<u64>
+    pub focus: Vec<u64>
+}
+
+/// Whether this step is typing in an editor.
+pub fn Step.is_typing(s: Step) -> bool {
+    match s.kind {
+        "key" | "insert" | "paste" | "cut" => true,
+        _ => false,
+    }
+}
+
+/// Whether this is a key that does more than write, such as Enter, an arrow or Ctrl+B.
+pub fn Step.is_command(s: Step) -> bool { s.kind == "key" && (s.value == "Enter" || s.key_text() == "") }
+
+/// Whether the key is named after the one character it writes.
+priv fn is_letter(name: str) -> bool { name != "" && std.text.decode_char(name, 0).len == name.len() }
+
+/// The text a key press writes, or empty if it does something else.
+pub fn Step.key_text(s: Step) -> str {
+    let .Some(key) = s.key else { return "" }
+    if key.modifiers % SHIFT != 0 { return "" }
+    if s.value == "Enter" { return "\r" }
+    if is_letter(s.value) { s.value.clone() } else { "" }
+}
+
+/// The key with the ones held with it, such as `Ctrl+B`.
+priv fn key_name(s: Step) -> str {
+    let held = if s.key is .Some(key) { key.modifiers } else { 0 }
+    let out = ""
+    for (name, bit) in [("Ctrl", CONTROL), ("Alt", ALT), ("Meta", META), ("Shift", SHIFT)] {
+        if held / bit % 2 == 1 { out.push("$name+") }
+    }
+    out.push(if s.value == " " { "Space" } else if is_letter(s.value) { std.text.ascii_upper_str(s.value) } else { s.value.clone() })
+    out
+}
+
+/// Lists what was typed, such as `"Hello", Enter, Backspace x3, Ctrl+B`.
+priv fn describe_typing(steps: [Step]) -> str {
+    let parts: Vec<str> = []
+    let text = ""
+    let i = 0
+    while i < steps.len() {
+        let step = steps[i]
+        let written = if step.kind == "insert" { step.value.clone() } else { step.key_text() }
+        if written != "" && written != "\r" {
+            text.push(written)
+            i += 1
+            continue
+        }
+        if text != "" { parts.push(std.json.encode(std.mem.take(mut text))) }
+        let part = match step.kind {
+            "paste" => "paste ${std.json.encode(step.value)}",
+            "cut" => "cut",
+            _ => key_name(step),
+        }
+        let count = 1
+        while step.kind == "key" && i + count < steps.len() && steps[i + count].kind == "key" && key_name(steps[i + count]) == part { count += 1 }
+        parts.push(if count > 1 { "$part x$count" } else { part })
+        i += count
+    }
+    if text != "" { parts.push(std.json.encode(text)) }
+    std.text.join(parts, ", ")
+}

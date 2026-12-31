@@ -1,0 +1,67 @@
+/// Checks which steps typing in a rich text editor gives.
+namespace relive.record
+
+/// Does `actions` on a page with an editor and lists the steps, also with their keys and carets.
+priv fn typed(setup: str, actions: Vec<str>) -> Vec<str>
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
+    fails { relive.cdp.Error, std.json.Bad, std.sys.IoError } {
+    let profile = std.r#test.TempDir.with_prefix("relive")?
+    defer std.r#test.TempDir.close_quiet(move profile)
+    let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile.path(), true)?
+    defer browser.close()
+    let session = open_page(mut browser, setup)?
+    for action in actions {
+        relive.sample.act(mut browser, session, action)?
+        // Answered only after all scripts and all input before them.
+        browser.call(session, "Runtime.evaluate", "{\"expression\":\"1\"}")?
+        browser.call(session, "Input.dispatchMouseEvent", "{\"type\":\"mouseMoved\",\"x\":1,\"y\":1}")?
+    }
+    let list = "steps.map(({ kind, value, key, caret, html }) => [kind, value, key?.modifiers || '', html ?? '', caret ? caret.anchor + '-' + caret.focus : ''].join(' ').trim())"
+    std.json.decode<Vec<str>>(evaluate_json(mut browser, session, list)?)?
+}
+
+priv const TEXT: str = "document.body.innerHTML = `<div id=memo contenteditable><p>Hello <b>big</b> world</p></div>`; const letters = (node, from, to) => { const range = document.createRange(); range.setStart(node, from); range.setEnd(node, to); return range; }"
+
+@tag("chrome") @timeout(ms: 60000)
+test "every key in an editor is a step, also one it refuses" {
+    provide { std.sys.Host } {
+        let steps = typed("$TEXT; memo.onkeydown = (event) => { if (event.key === 'x') event.preventDefault(); }", [
+            "memo.focus()", "type ax", "press Enter", "press Shift+Enter", "press Backspace", "press Control+b", "press Shift", "insert 🙂", "compose かな",
+        ])?
+        assert steps == ["key a", "key x", "key Enter", "key Enter 8", "key Backspace", "key b 2", "insert 🙂", "insert かな"]
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a click in an editor notes the caret, dragging notes the text" {
+    provide { std.sys.Host } {
+        let steps = typed(TEXT, [
+            "click letters(memo.firstChild.firstChild, 3, 3)",
+            "click letters(memo.firstChild.firstChild, 2, 2), letters(memo.querySelector('b').firstChild, 0, 2)",
+        ])?
+        assert steps == ["click    0,0,3-0,0,3", "click    0,0,2-0,1,0,2"]
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "cutting and pasting note the text and not the keys" {
+    provide { std.sys.Host } {
+        let steps = typed(TEXT, [
+            "memo.focus(); getSelection().selectAllChildren(memo.querySelector('b'))", "press Control+x", "press Control+v",
+        ])?
+        assert steps.len() == 2
+        assert steps[0] == "cut"
+        assert steps[1].starts_with("paste big")
+        assert steps[1].contains("<b")
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "fields inside an editor and next to it stay normal fields" {
+    provide { std.sys.Host } {
+        let steps = typed("$TEXT; memo.insertAdjacentHTML('beforeend', '<span contenteditable=false><input id=size></span>')", [
+            "size.focus()", "type 7", "press Enter",
+        ])?
+        assert steps == ["input 7", "enter"]
+    }
+}

@@ -180,21 +180,23 @@ priv fn evaluate(mut p: Player, mut b: relive.cdp.Browser, script: str) -> Optio
 /// The script that gives the element for `selector`.
 priv fn element(selector: str) -> str { "$LOOK_UP(${std.json.encode(selector)})" }
 
-/// Waits for the element to appear and, if it must be `still`, to stop moving. Some never do.
-priv fn find(mut p: Player, mut b: relive.cdp.Browser, selector: str, still: bool) -> Point
+/// Waits until the step can be done, and tells where to click for it. A target that never holds still
+/// is taken as it is after a while.
+priv fn find(mut p: Player, mut b: relive.cdp.Browser, step: relive.recording.Step) -> Point
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     let began = std.sys.Clock.now()
     p.hurry = false
     while std.sys.Clock.now() - began < FIND_LIMIT {
-        if evaluate(mut p, mut b, "$FIND(${element(selector)},${still && !p.hurry})")? is .Some(found) {
-            let point = std.json.Cursor.new(std.bytes.of_str(found))
+        if evaluate(mut p, mut b, ready(step, step.kind == "click" && !p.hurry))? is .Some(found) {
             p.hurry = false
+            if step.is_typing() { return Point { x: 0.0, y: 0.0 } }
+            let point = std.json.Cursor.new(std.bytes.of_str(found))
             return Point { x: point.f64_or("x", 0.0)?, y: point.f64_or("y", 0.0)? }
         }
         p.hurry = std.sys.Clock.now() - began > HOLD_LIMIT
         p.run(mut b, 2 * TICK)?
     }
-    fail relive.cdp.Error { message: "could not find $selector on the page" }
+    fail relive.cdp.Error { message: "could not find ${step.selector} on the page" }
 }
 
 priv fn click(p: Player, mut b: relive.cdp.Browser, at: Point) fails { relive.cdp.Error } {
@@ -216,12 +218,12 @@ priv fn press_enter(p: Player, mut b: relive.cdp.Browser) fails { relive.cdp.Err
 pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.recording.Step)
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     wait_for_turn(mut p, mut b, step.at_ms)?
-    if step.kind == "click" || step.kind == "enter" { evaluate(mut p, mut b, IDLE)? }
+    if step.kind == "click" || step.kind == "enter" || step.is_command() { evaluate(mut p, mut b, IDLE)? }
     if p.typing_in != "" && (step.kind != "input" || step.selector != p.typing_in) {
         evaluate(mut p, mut b, "$DONE_TYPING(${element(p.typing_in)})")?
         p.typing_in = ""
     }
-    let point = find(mut p, mut b, step.selector, step.kind == "click")?
+    let point = find(mut p, mut b, step)?
     let target = element(step.selector)
     p.lag_ms += p.now_ms() - step.at_ms
     match step.kind {
@@ -234,6 +236,7 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
             evaluate(mut p, mut b, "$FOCUS($target)")?
             press_enter(p, mut b)?
         }
+        "key" | "insert" | "paste" | "cut" => type_in_editor(mut p, mut b, step)?,
         other => fail relive.cdp.Error { message: "this file has an unknown step '$other'" },
     }
     p.run(mut b, REACT)?
