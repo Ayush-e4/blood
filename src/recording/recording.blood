@@ -92,6 +92,7 @@ pub struct Recording {
     pub seed: u64
     /// In the order they opened.
     pub dialogs: Vec<Dialog> = []
+    pub page: Option<PageState> = .None
 }
 
 pub fn Recording.new(start_url: str) -> Recording {

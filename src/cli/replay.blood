@@ -1,12 +1,22 @@
 /// `relive replay`: repeats a recording and says whether the bug happened again.
 namespace relive.cli
 
+/// How many lines of each kind to print when the page differs.
+priv const SHOWN: u64 = 5
+
+priv fn print_lines(title: str, lines: Vec<str>) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    if lines.is_empty() { return }
+    std.sys.Stdio.write_out("  $title\n")?
+    for i in 0..std.num.min(lines.len(), SHOWN) { std.sys.Stdio.write_out("    ${lines[i]}\n")? }
+    if lines.len() > SHOWN { std.sys.Stdio.write_out("    and ${lines.len() - SHOWN} more\n")? }
+}
+
 priv fn report(recording: relive.recording.Recording, player: relive.replay.Player) -> u8
     needs { std.sys.Stdio } fails { std.sys.IoError } {
     for request in player.missing() {
         std.sys.Stdio.eprintln("relive: the recording has no reply for $request")
     }
-    match relive.replay.judge(recording.errors, player.errors) {
+    match relive.replay.judge(recording, player.errors, player.page) {
         .SameBug(error) => {
             std.sys.Stdio.write_out("Same bug again: $error\n")?
             0
@@ -16,8 +26,21 @@ priv fn report(recording: relive.recording.Recording, player: relive.replay.Play
             for other in player.errors { std.sys.Stdio.write_out("This happened instead: $other\n")? }
             1
         }
+        .SamePage => {
+            std.sys.Stdio.write_out("The page ended up the same. The recording has no script errors.\n")?
+            0
+        }
+        .OtherPage(change) => {
+            std.sys.Stdio.write_out("The page ended up different.\n")?
+            print_lines("Only in the recording:", change.gone)?
+            print_lines("Only in the replay:", change.new)?
+            if change.gone.is_empty() && change.new.is_empty() {
+                std.sys.Stdio.write_out("  The same lines, in another order.\n")?
+            }
+            1
+        }
         .NothingToCompare => {
-            std.sys.Stdio.write_out("Replayed ${recording.actions().len()} steps. The recording has no script errors to compare.\n")?
+            std.sys.Stdio.write_out("Replayed ${recording.actions().len()} steps. The recording has nothing to compare.\n")?
             0
         }
     }

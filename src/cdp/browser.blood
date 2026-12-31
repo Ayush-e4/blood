@@ -91,6 +91,10 @@ pub fn Browser.call(mut b: Browser, session: str, method: str, params: str) -> s
             fail Error { message: "$method: ${message.error}" }
         }
         if message.id == 0 { b.events.push(message.clone()) }
+        if message.id == b.awaited {
+            // The events kept above have yet to be handled, so nobody can tell what this came after.
+            b.reply = .Some(Message { id: message.id, error: "arrived out of turn" })
+        }
     }
     fail Error { message: "Chrome did not answer $method in time" }
 }

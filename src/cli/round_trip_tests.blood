@@ -43,6 +43,10 @@ priv fn record_bug(name: str, actions: Vec<str>, pause_ms: u64, profile: str, fi
     settle(mut recorder, mut browser, 1700)?
     // Fails here, and not in the replay, when the page missed an action.
     assert recorder.recording.steps.len() == actions.len()
+    while recorder.recording.page is .None {
+        recorder.look(mut browser)?
+        settle(mut recorder, mut browser, 20)?
+    }
     recorder.finish()
     recorder.recording.save(file)?
 }
@@ -146,6 +150,7 @@ test "a replay happens on the recorded day, in the recorded time zone and langua
         r.time_zone = "Pacific/Kiritimati"
         r.locale = "de-DE"
         r.errors = ["Error: Cannot renew on 29.2.2024"]
+        r.page = .None
         r.save(file)?
         assert try_run(["replay", file, "--headless"])?.text.contains("Same bug again")
     }
@@ -197,5 +202,31 @@ test "a replay uses the recorded window size" {
         r.errors = ["Error: No room for the tour at 1400 by 900"]
         r.save(file)?
         assert try_run(["replay", file, "--headless"])?.text.contains("Same bug again")
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "compares the final page when there was no error" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        record_bug("cart", ["document.querySelector('[data-testid=add-1]').click()"], 500, folder.join("profile")?, file)?
+        let same = try_run(["replay", file.clone(), "--headless"])?
+        assert same.text.contains("The page ended up the same")
+        assert same.code == 0
+        let r = relive.recording.load(file)?
+        // The mug now costs 13, so the total differs.
+        for i in 0..r.responses.len() {
+            if r.responses[i].url.ends_with("/api/products") {
+                r.responses[i].body_base64 = std.enc.base64_str(
+                    std.bytes.of_str("[{\"id\": 1, \"name\": \"Mug\", \"price\": 13}]"), .Standard)
+            }
+        }
+        r.save(file)?
+        let other = try_run(["replay", file, "--headless"])?
+        assert other.text.contains("The page ended up different")
+        assert other.text.contains("Total: 12.00") && other.text.contains("Total: 13.00")
+        assert other.code == 1
     }
 }

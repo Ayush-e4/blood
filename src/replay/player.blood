@@ -15,8 +15,8 @@ priv const ANSWER_LIMIT: u64 = 1_000 * MILLI
 priv const HOLD_LIMIT: u64 = 3_000 * MILLI
 /// How long a slow page may take to ask for what it had when recorded.
 priv const CATCH_UP: u64 = 2_000 * MILLI
-/// How much later than recorded an error may come.
-priv const ERROR_GRACE_MS: u64 = 2_000
+/// How much later than recorded an error or the final page may come.
+priv const GRACE_MS: u64 = 2_000
 
 pub struct Player {
     priv session: str
@@ -25,6 +25,8 @@ pub struct Player {
     priv dialogs: Dialogs
     /// First line of every script error seen, in order.
     pub errors: Vec<str>
+    /// What the page showed when last checked.
+    pub page: Vec<str>
     priv started: u64
     /// How far the replay runs behind the recording. Kept, so that gaps stay as recorded.
     priv lag_ms: u64
@@ -65,7 +67,7 @@ pub fn Player.start(mut b: relive.cdp.Browser, session: str, recording: relive.r
     let started = std.sys.Clock.now()
     b.send(session, "Page.navigate", "{\"url\":${std.json.encode(recording.start_url)}}")?
     Player {
-        session: session.clone(), errors: [], started, lag_ms: 0, active_at: started, hurry: false, typing_in: "",
+        session: session.clone(), errors: [], page: [], started, lag_ms: 0, active_at: started, hurry: false, typing_in: "",
         answers: Answers.new(recording.responses.clone()),
         sockets: Sockets.new(recording.sockets.clone()),
         dialogs: Dialogs.new(recording.dialogs.clone()),
@@ -203,13 +205,26 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
     p.sockets.step += 1
 }
 
-/// Runs until the recorded errors have happened, or are clearly not going to.
+/// Runs until everything recorded has happened, or is clearly not going to.
 pub fn Player.finish(mut p: Player, mut b: relive.cdp.Browser, recording: relive.recording.Recording)
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
-    let end = std.num.max(p.now_ms(), recording.last_error_ms) + ERROR_GRACE_MS
+    let settled = if recording.page is .Some(_) { recording.settled_ms() } else { recording.last_error_ms }
+    let end = std.num.max(p.now_ms(), settled) + GRACE_MS
     while p.now_ms() < end {
-        if judge(recording.errors, p.errors) is .SameBug(_) { return }
-        p.run(mut b, 5 * TICK)?
+        if recording.page is .Some(_) {
+            // Until then the page may only look finished.
+            if p.now_ms() < settled {
+                p.run(mut b, TICK)?
+                continue
+            }
+            if evaluate(mut p, mut b, relive.recording.PAGE_STATE)? is .Some(lines) {
+                p.page = std.json.decode<Vec<str>>(lines)?
+            }
+        }
+        match judge(recording, p.errors, p.page) {
+            .SameBug(_) | .SamePage => return,
+            _ => p.run(mut b, 5 * TICK)?,
+        }
     }
 }
 
