@@ -1,6 +1,6 @@
 namespace relive.record
 
-priv const CLOSE_TAB: str = "Page.close"
+priv const CLOSE_TAB: str = "close the tab"
 
 /// Where the reply for the address ending in `path` is, once it has been saved.
 priv fn find_reply(r: relive.recording.Recording, path: str) -> Option<u64> {
@@ -18,9 +18,9 @@ priv fn wait_for(mut r: Recorder, mut b: relive.cdp.Browser, path: str)
     }
 }
 
-/// Runs `script` in the search sample, then `method` once `/api/total` is saved, and records until
+/// Runs `script` in the search sample, then does `action` once `/api/total` is saved, and records until
 /// `last` is saved too.
-priv fn record_search(script: str, method: str, params: str, last: str) -> relive.recording.Recording
+priv fn record_search(script: str, action: str, last: str) -> relive.recording.Recording
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
     fails { relive.cdp.Error, std.Malformed, std.json.Bad, std.sys.IoError } {
     let shop = relive.sample.Sample.open("search")?
@@ -36,9 +36,10 @@ priv fn record_search(script: str, method: str, params: str, last: str) -> reliv
     wait_for(mut recorder, mut browser, "/api/total")?
     // The body of `/api/list` takes a second, so it is still on its way.
     assert find_reply(recorder.recording, "/api/list") is .None
-    browser.send(session, method, params)?
+    if action != CLOSE_TAB { relive.sample.act(mut browser, session, action)? }
+    else { browser.send(session, "Page.close", "{}")? }
     wait_for(mut recorder, mut browser, last)?
-    if method != CLOSE_TAB { browser.send(session, CLOSE_TAB, "{}")? }
+    if action != CLOSE_TAB { browser.send(session, "Page.close", "{}")? }
     recorder.watch(mut browser)?
     recorder.finish()
     recorder.recording.clone()
@@ -49,7 +50,7 @@ priv const LIST_THEN_TOTAL: str = "limit = new AbortController(); fetch('/api/li
 @tag("chrome") @timeout(ms: 60000)
 test "replies are saved in the order and at the time the page got them" {
     provide { std.sys.Host } {
-        let r = record_search(LIST_THEN_TOTAL, "Runtime.evaluate", "{\"expression\":\"tour.click()\"}", "/api/list")?
+        let r = record_search(LIST_THEN_TOTAL, "click tour", "/api/list")?
         let .Some(total) = find_reply(r, "/api/total") else { assert false; return }
         let .Some(list) = find_reply(r, "/api/list") else { assert false; return }
         assert total < list
@@ -65,7 +66,7 @@ test "replies are saved in the order and at the time the page got them" {
 @tag("chrome") @timeout(ms: 60000)
 test "a reply still arriving when the tab closes counts as unanswered" {
     provide { std.sys.Host } {
-        let r = record_search(LIST_THEN_TOTAL, CLOSE_TAB, "{}", "/api/list")?
+        let r = record_search(LIST_THEN_TOTAL, CLOSE_TAB, "/api/list")?
         let lists = [reply.unanswered for reply in r.responses if reply.url.ends_with("/api/list")]
         assert lists == [true]
     }
@@ -74,8 +75,8 @@ test "a reply still arriving when the tab closes counts as unanswered" {
 @tag("chrome") @timeout(ms: 60000)
 test "a request cancelled while its reply is arriving counts as unanswered, once" {
     provide { std.sys.Host } {
-        let cancel = "{\"expression\":\"limit.abort(); setTimeout(() => fetch('/api/job'), 20)\"}"
-        let r = record_search(LIST_THEN_TOTAL, "Runtime.evaluate", cancel, "/api/job")?
+        let cancel = "limit.abort(); setTimeout(() => fetch('/api/job'), 20)"
+        let r = record_search(LIST_THEN_TOTAL, cancel, "/api/job")?
         let lists = [reply.unanswered for reply in r.responses if reply.url.ends_with("/api/list")]
         assert lists == [true]
         assert find_reply(r, "/api/job") is .Some(_)
@@ -86,7 +87,7 @@ test "a request cancelled while its reply is arriving counts as unanswered, once
 test "a live stream reaches the page while it is still open" {
     provide { std.sys.Host } {
         let script = "new EventSource('/api/news').onmessage = () => fetch('/api/total')"
-        let r = record_search(script, CLOSE_TAB, "{}", "/api/total")?
+        let r = record_search(script, CLOSE_TAB, "/api/total")?
         let .Some(news) = find_reply(r, "/api/news") else { assert false; return }
         assert r.responses[news].body_base64 == ""
         assert !r.responses[news].unanswered

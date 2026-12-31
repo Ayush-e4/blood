@@ -1,0 +1,58 @@
+/// `record` must notice that it cannot save the file before the user puts work into a recording.
+namespace relive.cli
+
+/// What `relive record` printed as an error, and whether it started Chrome. A script that only notes
+/// that it ran takes Chrome's place, so that no window opens.
+priv struct Attempt { error: str, started: bool }
+
+priv fn try_record(folder: std.r#test.TempDir, path: str) -> Attempt
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Process } fails { std.Malformed, std.sys.IoError } {
+    let (chrome, note) = (folder.join("chrome")?, folder.join("started")?)
+    let script = std.sys.AtomicFile.create(chrome, 0o700)?
+    script.write_all(std.bytes.of_str("#!/bin/sh\n: > '$note'\n")) catch {
+        std.sys.IoError { kind, path: at } => {
+            script.abort()
+            fail std.sys.IoError { kind, path: at }
+        }
+    }
+    script.commit()?
+    provide { std.sys.Env.Test, std.sys.Stdio.Capture } {
+        std.sys.Env.Test.set(relive.cdp.CHROME_VARIABLE, chrome)
+        std.sys.Env.Test.set("TMPDIR", folder.path())
+        assert start(["record", "localhost:1", path.clone()]) == FAILED
+        let error = std.sys.Stdio.Capture.stderr_text()?
+        Attempt { error, started: std.sys.Fs.exists(note)? }
+    }
+}
+
+test "record says at once that the file cannot be written" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let locked = folder.join("locked")?
+        std.sys.Fs.create_dir_mode(locked, 0o500)?
+        for (path, why) in [
+            (folder.join("missing/bug.relive")?, "its folder does not exist"),
+            ("$locked/bug.relive", "you may not write there"),
+            (locked.clone(), "is a folder"),
+        ] {
+            let attempt = try_record(folder, path)?
+            assert attempt.error.contains(why)
+            assert attempt.error.contains("'$path'")
+            assert !attempt.started
+        }
+    }
+}
+
+test "an older recording stays as it is until there is a new one" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let own = folder.join("own")?
+        std.sys.Fs.create_dir_mode(own, 0o700)?
+        std.sys.Fs.write("$own/bug.relive", std.bytes.of_str("older"))?
+        assert try_record(folder, "$own/bug.relive")?.started
+        assert std.sys.Fs.read_text("$own/bug.relive")? == "older"
+        assert std.sys.Fs.list(own)?.len() == 1
+    }
+}

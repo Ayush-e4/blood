@@ -30,11 +30,14 @@ pub struct Response {
 /// One thing the user did.
 @derive(std.Json)
 pub struct Step {
-    /// `click`, `input`, `select` or `enter`. In rich text editors also `key` (one key press), `insert`
-    /// (text that came without a key), `paste` and `cut`.
+    /// `click`, `rightclick`, `input`, `change` (the user has finished with a field), `select` or `press` (a
+    /// key that does more than write; in older files only `enter`). In rich text editors also `key` (any
+    /// key), `insert` (text that came without a key), `paste` and `cut`.
     pub kind: str
     /// CSS. ` >>> ` between two selectors means "inside that element's shadow root".
     pub selector: str
+    /// For `click`: `event` if only the event may be repeated, because the mouse would change the field.
+    /// For `change`: `enter` if that key finished the field.
     pub value: str
     pub at_ms: u64
     /// For `key`. `value` is the name or letter of the key.
@@ -46,6 +49,15 @@ pub struct Step {
     /// For `paste`: the formatted text, if there was one.
     @std.Json(omit_empty)
     pub html: str = ""
+    /// For `select`, in a list where several can be chosen: all of them.
+    @std.Json(omit_empty)
+    pub choices: Option<Vec<str>> = .None
+    /// For clicks that came quickly after another: 2 for the second one of a double click, and so on.
+    @std.Json(omit_empty)
+    pub count: Option<u64> = .None
+    /// For clicks: the keys held meanwhile, added up as in `Key`.
+    @std.Json(omit_empty)
+    pub modifiers: Option<u64> = .None
 }
 
 /// One WebSocket message.
@@ -87,6 +99,8 @@ pub struct Recording {
     pub started_wall_ms: i64
     pub time_zone: str
     pub locale: str
+    /// The languages the browser told the page that the user prefers. Empty in older files.
+    pub languages: Vec<str> = []
     /// Whether the browser told the page that it was online.
     pub online: bool = true
     /// Size of the page's window in page pixels, or 0 if unknown.
@@ -99,13 +113,19 @@ pub struct Recording {
     /// First line of every script error, in order. Errors that the page only logged count too.
     pub errors: Vec<str>
     pub last_error_ms: u64
+    /// When each of `errors` happened. Empty in older files.
+    pub error_times: Vec<u64> = []
     /// Every WebSocket the page opened, in order.
     pub sockets: Vec<Socket>
     /// Decides the random numbers pages get.
     pub seed: u64
+    /// Whether each place in the app's code has its own random numbers. Older recordings do not.
+    pub random_by_place: bool = false
     /// In the order they opened.
     pub dialogs: Vec<Dialog> = []
     pub page: Option<PageState> = .None
+    /// Whether there are `change` steps, and lists tell every choice. Not so in older files.
+    pub exact_fields: bool = false
 }
 
 pub fn Recording.new(start_url: str) -> Recording {
@@ -114,6 +134,29 @@ pub fn Recording.new(start_url: str) -> Recording {
         started_wall_ms: 0, time_zone: "", locale: "",
         steps: [], responses: [], errors: [], last_error_ms: 0, sockets: [], seed: 1,
     }
+}
+
+pub fn Recording.add_error(mut r: Recording, move line: str, at_ms: u64) {
+    r.errors.push(move line)
+    r.error_times.push(at_ms)
+    r.last_error_ms = at_ms
+}
+
+pub fn Recording.add_step(mut r: Recording, move step: Step) {
+    let count = r.steps.len()
+    // Enter finishes a field after the key went down, but before anything is sent. A replay fills the
+    // field without keys, so it has to do that first.
+    if step.kind == "change" && step.value == "enter" && count > 0 && r.steps[count - 1].is_enter() {
+        let enter = r.steps[count - 1].clone()
+        if enter.selector == step.selector {
+            r.steps.truncate(count - 1)
+            step.at_ms = enter.at_ms
+            r.steps.push(move step)
+            r.steps.push(move enter)
+            return
+        }
+    }
+    r.steps.push(move step)
 }
 
 /// What a pop-up said, on one line. Empty if it only asked whether to leave the page.
@@ -128,25 +171,32 @@ pub fn Recording.popups(r: Recording) -> Vec<str> {
 }
 
 /// The steps as a person would describe them: typing in one field counts once. Everything typed in an
-/// editor becomes one step of the kind `type`, with a readable list as its value.
+/// editor becomes one step of the kind `type`, with a readable list as its value. Quick clicks in one
+/// place become one step of the kind `clicks`.
 pub fn Recording.actions(r: Recording) -> Vec<Step> {
     let actions: Vec<Step> = []
     let i = 0
     while i < r.steps.len() {
         let step = r.steps[i]
-        if step.is_typing() {
+        if step.is_typing() || step.kind == "press" {
             let end = i
-            while end < r.steps.len() && r.steps[end].is_typing() && r.steps[end].selector == step.selector { end += 1 }
+            while end < r.steps.len() && r.steps[end].selector == step.selector && r.steps[end].is_typing() == step.is_typing()
+                && (step.is_typing() || r.steps[end].kind == "press") { end += 1 }
             let value = describe_typing(r.steps[i..end])
-            actions.push(Step { kind: "type", selector: step.selector.clone(), value, at_ms: step.at_ms })
+            actions.push(Step { kind: if step.is_typing() { "type" } else { "press" }, selector: step.selector.clone(), value, at_ms: step.at_ms })
             i = end
             continue
         }
         i += 1
+        if step.kind == "change" { continue }
         let count = actions.len()
         if step.kind == "input" && count > 0 {
             let same = actions[count - 1].kind == "input" && actions[count - 1].selector == step.selector
             if same { actions.truncate(count - 1) }
+        } else if count > 0 && step.goes_on(actions[count - 1]) {
+            actions.truncate(count - 1)
+            actions.push(Step { kind: "clicks", ..step.clone() })
+            continue
         }
         actions.push(step.clone())
     }

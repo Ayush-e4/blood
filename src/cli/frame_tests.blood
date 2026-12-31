@@ -9,7 +9,7 @@ test "clicks and typing inside frames are repeated" {
         let file = folder.join("bug.relive")?
         let desk = "desk.contentDocument"
         record_bug("search", [
-            "letter.click()", "click $desk.getElementById('paper').contentDocument.documentElement", "type , hi",
+            "click letter", "click $desk.getElementById('paper').contentDocument.documentElement", "type , hi",
             "press Backspace", "click $desk.getElementById('sign')",
         ], 200, folder.join("profile")?, file)?
         let saved = relive.recording.load(file)?
@@ -19,6 +19,26 @@ test "clicks and typing inside frames are repeated" {
         assert shown.contains("Sign|Dear Ann, h")
         let outcome = try_run(["replay", file, "--headless"])?
         assert outcome.text.contains("Same bug again: Error: Cannot sign: Dear Ann, h")
+        assert outcome.code == DONE
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "live messages reach the frames that asked for them" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        record_bug("chat", ["click both"], 500, folder.join("profile")?, file)?
+        let saved = relive.recording.load(file)?
+        // One of the page and one of each frame, all with the same address.
+        assert saved.sockets.len() == 3
+        for socket in saved.sockets { assert socket.url == saved.sockets[0].url }
+        let shown = if saved.page is .Some(page) { std.text.join(page.lines, "|") } else { "" }
+        assert shown.contains("lobby: Ada")
+        let outcome = try_run(["replay", file, "--headless"])?
+        assert outcome.text.contains("Same bug again: Error: Nobody is in the attic")
+        assert !outcome.text.contains("different")
         assert outcome.code == DONE
     }
 }

@@ -23,6 +23,36 @@ test "a page from before the last step is not kept" {
     assert r.page is .None
 }
 
+/// A recording in which the user left a field last, at 150 ms.
+priv fn field_left() -> relive.recording.Recording {
+    let r = relive.recording.Recording.new("http://localhost/")
+    note_page(mut r, ["a"], 100)
+    r.steps.push(relive.recording.Step { kind: "change", selector: "#a", value: "", at_ms: 150 })
+    r
+}
+
+test "leaving a field last is only kept if something came of it" {
+    let idle = field_left()
+    note_page(mut idle, ["a"], 200)
+    let unseen = field_left()
+    for r in [idle, unseen] {
+        let r = r.clone()
+        drop_idle_change(mut r)
+        drop_stale_page(mut r)
+        assert r.steps.is_empty()
+        assert r.page is .Some(page) && page.after_step == 0
+    }
+    let shown = field_left()
+    note_page(mut shown, ["b"], 200)
+    let failed = field_left()
+    failed.add_error("Error: x", 160)
+    for r in [shown, failed] {
+        let r = r.clone()
+        drop_idle_change(mut r)
+        assert r.steps.len() == 1
+    }
+}
+
 test "a page that was not ready gives no lines" {
     assert read_lines(relive.cdp.Message { id: 1, error: "gone" })? is .None
     assert read_lines(relive.cdp.Message { id: 1, body: "{\"result\":{\"type\":\"undefined\"}}" })? is .None
@@ -40,14 +70,18 @@ test "reads text, fields and web components, but no passwords or hidden text" {
         let session = browser.attach()?
         let page = r#"document.body.innerHTML = `<p>Total:   1</p><p style="display:none">no</p>
           <input name=code><input type=password value=secret><input type=checkbox name=ok checked>
+          <select name=days multiple><option>Fri<option selected>Sat<option selected>Sun</select>
           <div id=host></div>`;
           document.querySelector("[name=code]").value = "OLD";
           host.attachShadow({ mode: "open" }).innerHTML = "<style>p{color:red}</style><p>Inside</p>";"#
         browser.call(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(page)}}")?
-        let ask = "{\"returnByValue\":true,\"expression\":${std.json.encode(relive.recording.PAGE_STATE)}}"
-        let body = browser.call(session, "Runtime.evaluate", ask)?
-        let lines = read_lines(relive.cdp.Message { id: 1, body })? ?? []
-        assert lines == ["Address: about:blank", "Total: 1", "Field code: \"OLD\"", "Field ok: on", "Inside"]
+        for (exact, days) in [(true, "\"Sat\", \"Sun\""), (false, "\"Sat\"")] {
+            let ask = "{\"returnByValue\":true,\"expression\":${std.json.encode(relive.recording.page_state(exact))}}"
+            let body = browser.call(session, "Runtime.evaluate", ask)?
+            let lines = read_lines(relive.cdp.Message { id: 1, body })? ?? []
+            assert lines.contains("Total: 1") && lines.contains("Inside") && !lines.contains("no")
+            assert [line.clone() for line in lines if line.starts_with("Field")] == ["Field code: \"OLD\"", "Field ok: on", "Field days: $days"]
+        }
     }
 }
 
@@ -69,8 +103,7 @@ test "keeps what the page showed before its tab was closed" {
         let session = browser.attach()?
         let recorder = Recorder.start(mut browser, session, shop.url())?
         use_for(mut recorder, mut browser, 700)?
-        let click = "{\"expression\":\"document.querySelector('[data-testid=add-1]').click()\"}"
-        browser.send(session, "Runtime.evaluate", click)?
+        relive.sample.act(mut browser, session, "click document.querySelector('[data-testid=add-1]')")?
         use_for(mut recorder, mut browser, 700)?
         browser.send(session, "Page.close", "{}")?
         recorder.watch(mut browser)?

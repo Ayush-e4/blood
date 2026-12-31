@@ -24,6 +24,6 @@ pub fn start(args: Vec<str>) -> u8
 }
 
 priv fn explain(message: str) -> u8 needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln("relive: $message")
+    std.sys.Stdio.eprintln("relive: ${plain(message)}")
     FAILED
 }

@@ -51,9 +51,16 @@ pub fn Message.parse(text: str) -> Message fails { std.json.Bad } {
     message
 }
 
-/// Removes and returns the first complete text in `rx`, or `None` if more bytes are needed.
-pub fn take_frame(mut rx: std.bytes.Bytes) -> Option<str> fails { std.Malformed } {
-    let .Some(end) = std.bytes.find_byte_opt(rx.view_of(), 0) else { return .None }
+/// Removes and returns the first complete text in `rx`, or `None` if more bytes are needed. `searched`
+/// is how many bytes of `rx` are known to be part of an unfinished text. A large reply arrives in
+/// thousands of pieces, so searching all of it again after each one would take many seconds.
+pub fn take_frame(mut rx: std.bytes.Bytes, mut searched: u64) -> Option<str> fails { std.Malformed } {
+    let end = std.bytes.find_byte(rx.view_of(), std.num.min(searched, rx.len()), rx.len(), 0)
+    if end == rx.len() {
+        searched = end
+        return .None
+    }
+    searched = 0
     let text = std.bytes.to_str(rx.view_of()[0..end])?
     rx.consume(end + 1)
     .Some(text)

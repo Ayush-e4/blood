@@ -16,6 +16,21 @@ test "typing in one field is one action, but every change is kept" {
     assert actions[1].selector == "#b"
 }
 
+test "Enter finishes a field before it is pressed, and that is not an action" {
+    let r = Recording.new("http://localhost/")
+    let steps: Vec<(str, str, str, u64)> = [
+        ("input", "#a", "h", 1), ("enter", "#a", "", 2), ("change", "#a", "enter", 3),
+        ("enter", "#a", "", 4), ("change", "#a", "", 5), ("enter", "#b", "", 6), ("change", "#a", "enter", 7),
+    ]
+    for (kind, selector, value, at_ms) in steps {
+        r.add_step(Step { kind: kind.clone(), selector: selector.clone(), value: value.clone(), at_ms })
+    }
+    let order = std.text.join([s.kind.clone() for s in r.steps], " ")
+    assert order == "input change enter enter change enter change"
+    assert r.steps[1].at_ms == 2
+    assert r.actions().len() == 4
+}
+
 test "a saved recording reads back the same" {
     provide { std.sys.MemFs } {
         let r = Recording.new("http://localhost/?a=\"q\"")
@@ -27,6 +42,18 @@ test "a saved recording reads back the same" {
         assert back.start_url == r.start_url
         assert back.steps[0].value == "héllo\n"
         assert std.json.encode(back) == text
+    }
+}
+
+test "files from before each place had its own random numbers still load" {
+    provide { std.sys.MemFs } {
+        let r = Recording.new("http://localhost/")
+        r.random_by_place = true
+        let text = std.json.encode(r)
+        assert std.json.decode<Recording>(text)?.random_by_place
+        let older = text.replace(",\"random_by_place\":true", "")
+        assert older != text
+        assert !std.json.decode<Recording>(older)?.random_by_place
     }
 }
 
@@ -68,4 +95,23 @@ test "typing in an editor is one readable action, and recordings without it stil
         r.save("/bug.relive")?
         assert std.json.encode(load("/bug.relive")?) == std.json.encode(r)
     }
+}
+
+priv fn clicked(selector: str, nth: u64) -> Step {
+    Step { kind: "click", selector: selector.clone(), value: "", at_ms: 1, count: if nth > 1 { .Some(nth) } else { .None } }
+}
+
+test "quick clicks in one place are one action, other clicks are not" {
+    let r = Recording.new("http://localhost/")
+    r.steps = [
+        clicked("#a", 1), clicked("#a", 2), clicked("#a", 1), clicked("#a", 1), clicked("#a", 2), clicked("#a", 3),
+        // The first click has put something else there.
+        clicked("#b", 1), clicked("#c", 2), clicked("#c", 3),
+    ]
+    let actions = r.actions()
+    assert ["${a.kind} ${a.selector} ${a.nth()}" for a in actions] == [
+        "clicks #a 2", "click #a 1", "clicks #a 3", "click #b 1", "click #c 2", "click #c 3",
+    ]
+    assert std.json.encode(clicked("#a", 1)) == "{\"kind\":\"click\",\"selector\":\"#a\",\"value\":\"\",\"at_ms\":1}"
+    assert std.json.decode<Step>(std.json.encode(clicked("#a", 2)))?.nth() == 2
 }

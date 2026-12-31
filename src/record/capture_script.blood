@@ -39,9 +39,17 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     }
     return outside + [host ? ":host" : "html", ...parts].join(" > ");
   };
-  const send = (kind, selector, value = "", more = {}) => window.__relive_step(JSON.stringify({ kind, selector, value, at_ms: 0, ...more }));
+  // A key whose step depends on what the page does with it. Later steps must not overtake it.
+  let undecided = null;
+  const decide = () => { const tell = undecided; undecided = null; tell?.(); };
+  const send = (kind, selector, value = "", more = {}) => {
+    decide();
+    window.__relive_step(JSON.stringify({ kind, selector, value, at_ms: 0, ...more }));
+  };
   const report = (kind, el, value, more) => send(kind, selectorOf(el), value, more);
   const ticks = (el) => ["checkbox", "radio", "file"].includes(el.type);
+  // Where the mouse is decides what a slider or a list says. The steps for its value tell that already.
+  const isAimed = (el) => el.type === "range" || (el.tagName === "SELECT" && (el.multiple || el.size > 1));
   const isInside = (el, host) => !!el && (hostOf(el) === host || isInside(hostOf(el), host));
   // An icon is often a component of its own, inside the button that people mean.
   const buttonAround = (el) => el && (el.closest("button,a") || buttonAround(hostOf(el)));
@@ -76,35 +84,55 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     const focus = anchor && placeOf(editor, chosen.focusNode, chosen.focusOffset);
     return focus ? { anchor, focus } : undefined;
   };
+  const heldIn = ({ altKey, ctrlKey, metaKey, shiftKey }) => altKey * 1 + ctrlKey * 2 + metaKey * 4 + shiftKey * 8;
+  // What makes a click special: the keys held, and which one it was of several quick ones.
+  const extras = (event, count) => ({ count: count > 1 ? count : undefined, modifiers: heldIn(event) || undefined });
   // Some menus open while the button goes down and then cover the page, so that the click hits
   // something else. If the pointer has moved, the user may have changed their mind.
-  let pressed = null;
+  let pressed = null, byKey = false, entering = null, label = null;
   on("pointerdown", (event) => {
     const hit = hitBy(event);
+    byKey = false; entering = label = null;
     if (!isElement(hit)) return void (pressed = null);
     const el = clickable(hit);
     pressed = { el, selector: selectorOf(el), x: event.clientX, y: event.clientY, editor: isRich(hit) ? editorOf(hit) : null };
   });
+  // Chrome counts clicks that come quickly after each other in the same place.
+  on("mousedown", (event) => { if (pressed) pressed.count = event.detail; });
   const isPressed = (event) => event.isTrusted && pressed
     && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 10;
   on("pointerup", (event) => {
     // No click follows when the element is gone.
-    if (isPressed(event) && !pressed.el.isConnected) send("click", pressed.selector);
+    if (event.button === 0 && isPressed(event) && !pressed.el.isConnected) send("click", pressed.selector, "", extras(event, pressed.count));
   });
-  let enteredAt = -1e9, label = null, labelAt = -1e9, field = null, fieldAt = -1e9;
+  on("contextmenu", (event) => {
+    const hit = hitBy(event);
+    if (!event.isTrusted || !isElement(hit)) return;
+    const more = { ...extras(event), caret: isRich(hit) ? caretOf(editorOf(hit)) : undefined };
+    if (isPressed(event)) send("rightclick", pressed.selector, "", more);
+    else report("rightclick", clickable(hit), "", more);
+  });
+  let field = null, fieldAt = -1e9;
   on("click", (event) => {
-    const now = performance.now(), hit = hitBy(event);
-    if (!isElement(hit)) return;
-    // Enter in a form also clicks its button, and a label also clicks its field.
-    if (event.isTrusted && event.detail === 0 && now - enteredAt < 50) return;
-    if (label && now - labelAt < 50 && label.control === hit) return;
-    label = hit.closest("label"); labelAt = now;
+    const hit = hitBy(event), before = label;
+    // Pages click elements themselves too, and will do so again in a replay.
+    if (!event.isTrusted || !isElement(hit)) return;
+    // Enter and the space bar also click buttons, and a label also clicks its field.
+    if (event.detail === 0 && byKey) return;
+    label = hit.closest("label");
+    if (before?.control === hit) return;
+    if (isAimed(clickable(hit))) return report("click", clickable(hit), "event");
     // The button that went down in an editor chose a place or some text there, wherever it came up.
-    const editor = event.isTrusted && event.detail > 0 && pressed?.editor?.isConnected ? pressed.editor : null;
-    const caret = editor ? caretOf(editor) : undefined;
-    if (event.detail > 0 && isPressed(event)) send("click", pressed.selector, "", { caret });
-    else report("click", caret && !editor.contains(hit) ? editor : clickable(hit), "", { caret });
+    const editor = event.detail > 0 && pressed?.editor?.isConnected ? pressed.editor : null;
+    const caret = editor ? caretOf(editor) : undefined, more = { ...extras(event, event.detail), caret };
+    if (event.detail > 0 && isPressed(event)) send("click", pressed.selector, "", more);
+    else report("click", caret && !editor.contains(hit) ? editor : clickable(hit), "", more);
   });
+  // Once the user has left a field, or pressed Enter in it. Shadow roots keep this event to themselves,
+  // so it is heard on the field.
+  const changed = (event) => {
+    if (event.isTrusted) report("change", event.currentTarget, entering === event.currentTarget ? "enter" : "");
+  };
   on("input", (event) => {
     const now = performance.now(), target = event.composedPath()[0];
     if (!isElement(target)) return;
@@ -112,34 +140,54 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     if (now - fieldAt < 50 && isInside(field, target)) return;
     field = target; fieldAt = now;
     if (isRich(target)) return;
-    if (target.tagName === "SELECT") report("select", target, target.value);
-    else if ("value" in target && !ticks(target)) report("input", target, target.value);
+    if (target.tagName === "SELECT") {
+      const choices = target.multiple ? [...target.selectedOptions].map((option) => option.value) : undefined;
+      return report("select", target, target.value, { choices });
+    }
+    if (!("value" in target) || ticks(target)) return;
+    report("input", target, target.value);
+    target.addEventListener("change", changed, true);
   });
+  // Fields for text, and others whose keys only change the value, which is reported anyway.
+  const isText = (el) => el.tagName === "TEXTAREA"
+    || (el.tagName === "INPUT" && !/^(button|checkbox|color|file|image|radio|range|reset|submit)$/.test(el.type));
+  const isPicker = (el) => el.tagName === "SELECT"
+    || (el.tagName === "INPUT" && /^(color|date|datetime-local|month|time|week)$/.test(el.type));
   on("keydown", (event) => {
-    const target = event.composedPath()[0];
-    if (isRich(target)) return void (event.isTrusted && press(event, target));
-    if (event.key !== "Enter" || target.tagName !== "INPUT") return;
-    enteredAt = performance.now();
-    report("enter", target);
+    const target = event.composedPath()[0], name = event.key;
+    if (!event.isTrusted || !isElement(target)) return;
+    const key = keyOf(event);
+    entering = name === "Enter" ? target : null;
+    held = key && isRich(target) ? name : null;
+    if (!key) return;
+    if (held) return pressKey(target, name, key);
+    if (isPicker(target) && !/^(Escape|Tab)$/.test(name) && !(name === "Enter" && target.tagName === "INPUT")) return;
+    byKey = true;
+    const selector = selectorOf(target), tell = () => send("press", selector, name, { key });
+    const writes = [...name].length === 1 ? key.modifiers % 8 === 0 : /^(Backspace|Delete)$/.test(name) && target.value;
+    // The text that comes from the key is reported instead, unless the page keeps the key for itself.
+    if (!isText(target) || !writes) return tell();
+    decide();
+    undecided = () => { if (event.defaultPrevented) tell(); };
+    setTimeout(decide);
   });
   // The key being held in an editor. What the editor is asked to do meanwhile comes from that key.
   let held = null;
   const pressKey = (target, value, key) => report("key", editorOf(target), value, { key });
-  const press = (event, target) => {
+  // What a replay needs to press the key again, or null if it should not.
+  const keyOf = (event) => {
     const { key, code, keyCode, altKey, ctrlKey, metaKey, shiftKey } = event, command = ctrlKey || metaKey;
-    held = null;
     // Some letters take several keys. They are reported once they are finished.
-    if (event.isComposing || keyCode === 229 || /^(Dead|Process|Unidentified)$/.test(key)) return;
-    if (/^(Shift|Control|Alt|AltGraph|Meta|OS|Fn|FnLock|CapsLock|NumLock|ScrollLock)$/.test(key)) return;
+    if (event.isComposing || keyCode === 229 || /^(Dead|Process|Unidentified)$/.test(key)) return null;
+    if (/^(Shift|Control|Alt|AltGraph|Meta|OS|Fn|FnLock|CapsLock|NumLock|ScrollLock)$/.test(key)) return null;
     // Copy, cut and paste. A replay must not touch the clipboard, so what they do is reported instead.
-    if (command && !altKey && (keyCode === 86 || (!shiftKey && (keyCode === 67 || keyCode === 88)))) return;
-    if ((keyCode === 45 && (ctrlKey || shiftKey)) || (keyCode === 46 && shiftKey && !command)) return;
-    held = key;
+    if (command && !altKey && (keyCode === 86 || (!shiftKey && (keyCode === 67 || keyCode === 88)))) return null;
+    if ((keyCode === 45 && (ctrlKey || shiftKey)) || (keyCode === 46 && shiftKey && !command)) return null;
     // AltGr, and Option on a Mac, only help to write a letter.
     const helps = [...key].length === 1 && (event.getModifierState("AltGraph")
       || (altKey && !command && navigator.platform.startsWith("Mac")));
     const modifiers = (helps ? 0 : altKey * 1 + ctrlKey * 2 + metaKey * 4) + shiftKey * 8;
-    pressKey(target, key, { code, key_code: keyCode, modifiers });
+    return { code, key_code: keyCode, modifiers };
   };
   on("keyup", () => { held = null; });
   const inEditor = (kind, react) => on(kind, (event) => {

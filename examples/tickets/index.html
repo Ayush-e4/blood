@@ -4,6 +4,7 @@
 <style>body{font:16px system-ui;max-width:30rem;margin:3rem auto}</style>
 <h1>Tickets</h1>
 <ticket-order></ticket-order>
+<ticket-wish></ticket-wish>
 <script>
 const STYLE = "<style>button,input,select{font:inherit;padding:.3rem .7rem}</style>";
 
@@ -35,6 +36,22 @@ customElements.define("ticket-order", class extends HTMLElement {
       const { price } = seats[seat.selectedIndex];
       out.textContent = name + " pays " + (price.toFixed(2) * count.textContent).toFixed(2);
     });
+  }
+});
+
+// Bug 2: a wish cannot be saved, which happens once the user leaves the last field. The error tells
+// every event of the fields.
+customElements.define("ticket-wish", class extends HTMLElement {
+  connectedCallback() {
+    const root = this.attachShadow({ mode: "open" });
+    root.innerHTML = STYLE + `<p>Remind me: <select id="days" multiple size="3"><option>Fri<option>Sat<option>Sun</select>
+      <input id="price" type="range"> <input id="mail" placeholder="E-mail"> <textarea id="note"></textarea></p>`;
+    const [days, price, mail, note] = ["days", "price", "mail", "note"].map((id) => root.getElementById(id)), seen = [];
+    const wish = () => [[...days.selectedOptions].map((day) => day.value).join("+"), price.value, mail.value].join(" ") + note.value.replaceAll("\n", "/");
+    for (const field of [days, price, mail, note]) {
+      for (const type of ["input", "change"]) field.addEventListener(type, () => seen.push(type + " " + wish()));
+    }
+    mail.addEventListener("change", () => { throw new Error("Cannot save: " + seen.join(", ")); });
   }
 });
 </script>

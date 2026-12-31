@@ -1,0 +1,52 @@
+/// Checks which steps double clicks, right clicks and held keys give.
+namespace relive.record
+
+/// Does `actions` on a page and lists the steps, with their count, held keys and caret.
+priv fn clicked(setup: str, actions: Vec<str>) -> Vec<str>
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
+    fails { relive.cdp.Error, std.json.Bad, std.sys.IoError } {
+    let profile = std.r#test.TempDir.with_prefix("relive")?
+    defer std.r#test.TempDir.close_quiet(move profile)
+    let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile.path(), true)?
+    defer browser.close()
+    let session = open_page(mut browser, setup)?
+    for action in actions { relive.sample.act(mut browser, session, action)? }
+    // Answered only after all input before it.
+    browser.call(session, "Input.dispatchMouseEvent", "{\"type\":\"mouseMoved\",\"x\":1,\"y\":1}")?
+    let list = "steps.map(({ kind, selector, count, modifiers, caret }) => [kind, selector, count ?? '-', modifiers ?? '-', caret ? caret.anchor + '-' + caret.focus : ''].join(' ').trim())"
+    std.json.decode<Vec<str>>(evaluate_json(mut browser, session, list)?)?
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a step tells which click it was, with which button and which keys" {
+    provide { std.sys.Host } {
+        let steps = clicked("document.body.innerHTML = '<button id=go>Go</button>'", [
+            "triple-click go", "click go", "Control+Shift+click go", "right-click go", "Shift+right-click go",
+        ])?
+        assert steps == [
+            "click [id=\"go\"] - -", "click [id=\"go\"] 2 -", "click [id=\"go\"] 3 -", "click [id=\"go\"] - -",
+            "click [id=\"go\"] - 10", "rightclick [id=\"go\"] - -", "rightclick [id=\"go\"] - 8",
+        ]
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "what vanishes under the mouse was still double-clicked or right-clicked" {
+    provide { std.sys.Host } {
+        // The first one goes when the button goes down again, the second one at once.
+        let steps = clicked(r#"document.body.innerHTML = "<p><b id=door>Door</b><p><b id=menu>Menu</b>";
+          let times = 0;
+          door.onpointerdown = () => { if (++times === 2) door.outerHTML = "<i>Open</i>"; };
+          menu.onpointerdown = () => { menu.outerHTML = "<i>Menu</i>"; };"#,
+            ["double-click door", "Control+right-click menu"])?
+        assert steps == ["click [id=\"door\"] - -", "click [id=\"door\"] 2 -", "rightclick [id=\"menu\"] - 2"]
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a right click in an editor notes the caret" {
+    provide { std.sys.Host } {
+        let steps = clicked("$TEXT; memo.firstChild.id = 'line'", ["right-click letters(line.firstChild, 3, 3)"])?
+        assert steps == ["rightclick [id=\"line\"] - - 0,0,3-0,0,3"]
+    }
+}

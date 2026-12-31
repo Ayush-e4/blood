@@ -45,33 +45,96 @@ pub const FIND: str = r#"(async (el, inPage, still) => {
   return now && Math.hypot(now.x - before.x, now.y - before.y) < 1 ? now : null;
 })"#
 
-/// Called with an element and a value. Changes the field the way one key press would.
-pub const FILL: str = r#"((el, value) => {
+/// Called with an element, a value, and all choices for a list where several can be chosen. Changes the
+/// field the way one key press would.
+pub const FILL: str = r#"((el, value, choices) => {
   el.focus();
-  if (el.isContentEditable) el.textContent = value;
-  else Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, value);
+  const isList = el.tagName === "SELECT";
+  const set = (value) => Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, value);
+  // A real key has written this already.
+  if (!isList && el.value === value) return true;
+  // Some pages listen for the keys and not for the text. More than one new letter came without a key.
+  const before = [...el.value ?? ""], after = [...value], added = isList ? 0 : after.length - before.length;
+  const key = added === 1 ? after.find((letter, i) => letter !== before[i]) : added === -1 ? "Backspace" : null;
+  const keyCode = key === "Backspace" ? 8 : /^[a-z0-9 ]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : 0;
+  const tell = (kind) => key
+    && el.dispatchEvent(new KeyboardEvent(kind, { key, keyCode, bubbles: true, composed: true, cancelable: true }));
+  tell("keydown");
+  if (choices) for (const option of el.options) option.selected = choices.includes(option.value);
+  else if (el.isContentEditable) el.textContent = value;
+  else set(value);
   // Unlike a change event, an input event is also seen outside the component it happens in.
   el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
-  if (el.tagName === "SELECT") el.dispatchEvent(new Event("change", { bubbles: true }));
+  if (isList) el.dispatchEvent(new Event("change", { bubbles: true }));
+  tell("keyup");
   return true;
 })"#
 
-/// Called with an element or null. Says that typing in the field is finished, as leaving it would.
+/// Called with an element or null. Says that typing in the field is finished, as leaving it would. After
+/// real keys, Chrome says that itself: for sliders at once, for text later, when the page need not hear it
+/// again.
 pub const DONE_TYPING: str = r#"((el) => {
-  el?.dispatchEvent(new Event("change", { bubbles: true }));
+  const told = Symbol.for("relive told");
+  if (!el) return true;
+  if (el[told]) return !(el[told] = false);
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+  const { value } = el;
+  el.addEventListener("change", (event) => {
+    if (event.isTrusted && el.value === value) event.stopImmediatePropagation();
+  }, { capture: true, once: true });
+  return true;
+})"#
+
+/// Called with an element or null. Moves the keyboard to it, and returns null if that is not possible yet.
+/// Keys that go to no field go to the page itself.
+pub const MOVE_KEYBOARD: str = r#"((el) => {
+  if (!el || el.disabled) return null;
+  const { body, documentElement, defaultView } = el.ownerDocument;
+  if (el === body || el === documentElement) {
+    defaultView.focus();
+    el.ownerDocument.activeElement?.blur();
+  } else if (el.getRootNode().activeElement !== el || !el.ownerDocument.hasFocus()) el.focus();
+  const told = Symbol.for("relive told");
+  el[told] = false;
+  el.addEventListener("change", (event) => { el[told] = event.isTrusted; }, { capture: true, once: true });
   return true;
 })"#
 
 /// Called with an element. Moves the keyboard to the field.
 pub const FOCUS: str = r#"((el) => { el.focus(); return true; })"#
 
-/// Tells the page that it is online, or not, whatever this computer is. Chrome cannot do that.
-priv const ONLINE_TEMPLATE: str = r#"(() => {
-  Object.defineProperty(Navigator.prototype, "onLine", { configurable: true, enumerable: true, get: () => ONLINE });
+/// Called with an element. Keeps Chrome's own menu closed at the next right click, because it would be
+/// in the way. The page comes first: it may only open its menu if nobody has stopped the event yet.
+pub const NO_MENU: str = r#"((el) => {
+  const page = el.ownerDocument.defaultView;
+  page.addEventListener("contextmenu", (event) => {
+    const stop = () => event.preventDefault();
+    page.addEventListener("contextmenu", stop, { once: true });
+    setTimeout(() => page.removeEventListener("contextmenu", stop));
+    for (const name of ["stopPropagation", "stopImmediatePropagation"]) {
+      const usual = event[name];
+      event[name] = () => { usual.call(event); stop(); };
+    }
+  }, { capture: true, once: true });
+  return true;
+})"#
+
+/// Tells the page whether it is online and which languages the user prefers, whatever is true for this
+/// computer. Chrome cannot do that.
+priv const USER_TEMPLATE: str = r#"(() => {
+  const tell = (name, get) => Object.defineProperty(Navigator.prototype, name, { configurable: true, enumerable: true, get });
+  const languages = Object.freeze(LANGUAGES);
+  tell("onLine", () => ONLINE);
+  if (languages.length) {
+    tell("languages", () => languages);
+    tell("language", () => languages[0]);
+  }
   for (const kind of ["online", "offline"]) {
     addEventListener(kind, (event) => { if (event.isTrusted) event.stopImmediatePropagation(); }, true);
   }
 })()"#
 
 /// The script to run in every page before the app's own code.
-pub fn online_script(online: bool) -> str { ONLINE_TEMPLATE.replace("ONLINE", "$online") }
+pub fn user_script(recording: relive.recording.Recording) -> str {
+    USER_TEMPLATE.replace("ONLINE", "${recording.online}").replace("LANGUAGES", std.json.encode(recording.languages))
+}

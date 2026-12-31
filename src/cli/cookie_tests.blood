@@ -4,7 +4,7 @@ namespace relive.cli
 @tag("chrome") @timeout(ms: 60000)
 test "a page finds the same cookie when replayed" {
     provide { std.sys.Host } {
-        let text = search_bug(["greet.click()"], 150)?
+        let text = search_bug(["click greet"], 150)?
         assert text.contains("Same bug again: Error: No visitor should be called ")
         assert !text.contains("undefined")
     }

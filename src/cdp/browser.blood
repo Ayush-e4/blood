@@ -11,6 +11,8 @@ priv const CONNECT: str = "exec \"$$0\" \"$$@\" 3<&0 4>&1 0</dev/null 1>/dev/nul
 pub linear struct Browser {
     priv child: std.sys.IoChild
     priv rx: std.bytes.Bytes
+    /// How far `rx` was searched for the end of a message.
+    priv searched: u64
     priv last_id: u64
     /// What `call` came across while it waited, for `next_event`.
     priv kept: Vec<Message>
@@ -18,8 +20,9 @@ pub linear struct Browser {
     priv asked: Vec<u64>
 }
 
-/// Starts Chrome with its own `profile` folder, apart from the user's normal Chrome.
-pub fn Browser.launch(chrome: str, profile: str, headless: bool) -> Browser
+/// Starts Chrome with its own `profile` folder, apart from the user's normal Chrome. When `offline`, it
+/// can connect to no server, not even on this computer.
+pub fn Browser.launch(chrome: str, profile: str, headless: bool, offline: bool = false) -> Browser
     needs { std.sys.Process } fails { Error } {
     let command = std.sys.command("/bin/sh")
     let args: Vec<str> = [
@@ -28,13 +31,14 @@ pub fn Browser.launch(chrome: str, profile: str, headless: bool) -> Browser
         "--user-data-dir=$profile",
     ]
     if headless { args.push("--headless=new") }
+    if offline { args.push("--host-resolver-rules=MAP * ~NOTFOUND") }
     args.push("about:blank")
     for arg in args { std.sys.arg(mut command, arg) }
     let options = std.sys.SpawnOptions { stderr: .Null, ..std.sys.SpawnOptions.piped() }
     let child = std.sys.spawn_io(command, options) catch {
         std.sys.IoError { .. } => fail Error { message: "could not start Chrome at '$chrome'" }
     }
-    Browser { child, rx: std.bytes.Bytes.new(), last_id: 0, kept: [], asked: [] }
+    Browser { child, rx: std.bytes.Bytes.new(), searched: 0, last_id: 0, kept: [], asked: [] }
 }
 
 /// Waits up to `wait` nanoseconds for the next message, or returns `None`.
@@ -42,7 +46,7 @@ priv fn read_message(mut b: Browser, wait: u64) -> Option<Message>
     needs { std.sys.Clock } fails { Error } {
     let deadline = std.sys.Clock.now() + wait
     while true {
-        let frame = take_frame(mut b.rx) catch {
+        let frame = take_frame(mut b.rx, mut b.searched) catch {
             std.Malformed { .. } => fail Error { message: "Chrome sent text that is not UTF-8" }
         }
         if frame is .Some(text) {

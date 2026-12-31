@@ -8,8 +8,10 @@ priv fn key_code(name: str) -> u64 {
         "Enter" => 13,
         "Shift" => 16,
         "Control" => 17,
+        "Escape" => 27,
         "ArrowLeft" => 37,
         "ArrowRight" => 39,
+        "ArrowDown" => 40,
         _ => {
             let code = std.text.ascii_upper_str(name).byte(0).to_u64()
             // The codes of other signs belong to other keys.
@@ -18,13 +20,19 @@ priv fn key_code(name: str) -> u64 {
     }
 }
 
-/// Presses one key. `name` can start with keys that are held meanwhile, such as `Control+`.
-priv fn press(mut b: relive.cdp.Browser, session: str, name: str) fails { relive.cdp.Error } {
-    let key = name.replace("Control+", "").replace("Shift+", "").replace("Meta+", "")
+/// The keys that `name` starts with, added up.
+priv fn held_in(name: str) -> u64 {
     let held: u64 = 0
     if name.contains("Control+") { held += 2 }
     if name.contains("Meta+") { held += 4 }
     if name.contains("Shift+") { held += 8 }
+    held
+}
+
+/// Presses one key. `name` can start with keys that are held meanwhile, such as `Control+`.
+priv fn press(mut b: relive.cdp.Browser, session: str, name: str) fails { relive.cdp.Error } {
+    let key = name.replace("Control+", "").replace("Shift+", "").replace("Meta+", "")
+    let held = held_in(name)
     let same = "\"key\":${std.json.encode(key)},\"code\":\"Test\",\"windowsVirtualKeyCode\":${key_code(key)},\"modifiers\":$held"
     let text = if key == "Enter" { "\r" } else if key.len() == 1 && held % 8 == 0 { key.clone() } else { "" }
     let down = if text == "" { "\"type\":\"rawKeyDown\"" } else { "\"type\":\"keyDown\",\"text\":${std.json.encode(text)}" }
@@ -33,33 +41,40 @@ priv fn press(mut b: relive.cdp.Browser, session: str, name: str) fails { relive
 }
 
 /// Clicks the middle of the element or text range that the script `target` gives. With a second one,
-/// drags the mouse from there to the right edge of that.
-priv fn click(mut b: relive.cdp.Browser, session: str, target: str)
+/// drags the mouse from there to the right edge of that. `how` can be `right-click`, `double-click` or
+/// `triple-click`, after keys that are held meanwhile. Returns how many clicks that were.
+priv fn click(mut b: relive.cdp.Browser, session: str, how: str, target: str) -> u64
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     let page = "(it) => { const box = it.getBoundingClientRect(); let { x, y } = box, at = it.startContainer ?? it; for (let frame; (frame = at.ownerDocument.defaultView.frameElement); at = frame) { const outer = frame.getBoundingClientRect(), style = getComputedStyle(frame); x += outer.x + frame.clientLeft + parseFloat(style.paddingLeft); y += outer.y + frame.clientTop + parseFloat(style.paddingTop); } return { x, y, width: box.width, height: box.height }; }"
     let script = "JSON.stringify([$target].map($page).flatMap((box, i) => [box.x + box.width / (i ? 1 : 2), box.y + box.height / 2]))"
     let reply = b.call(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(script)}}")?
     let at = std.json.decode<Vec<f64>>(std.json.Cursor.new(std.bytes.of_str(reply)).field("result")?.str_or("value", "[]")?)?
     let last = at.len() - 2
-    for kind in ["mousePressed", "mouseMoved", "mouseReleased"] {
-        let i = if kind == "mousePressed" { 0 } else { last }
-        if kind == "mouseMoved" && last == 0 { continue }
-        let params = "{\"type\":\"$kind\",\"x\":${at[i]},\"y\":${at[i + 1]},\"button\":\"left\",\"buttons\":1,\"clickCount\":1}"
-        b.send(session, "Input.dispatchMouseEvent", params)?
+    let button = if how.contains("right-") { "\"button\":\"right\",\"buttons\":2" } else { "\"button\":\"left\",\"buttons\":1" }
+    let times: u64 = if how.contains("double-") { 2 } else if how.contains("triple-") { 3 } else { 1 }
+    for nth in 1..times + 1 {
+        for kind in ["mousePressed", "mouseMoved", "mouseReleased"] {
+            let i = if kind == "mousePressed" { 0 } else { last }
+            if kind == "mouseMoved" && last == 0 { continue }
+            let params = "{\"type\":\"$kind\",\"x\":${at[i]},\"y\":${at[i + 1]},$button,\"clickCount\":$nth,\"modifiers\":${held_in(how)}}"
+            b.send(session, "Input.dispatchMouseEvent", params)?
+        }
     }
+    times
 }
 
 /// Does what `action` says: `type TEXT` (plain letters), `press KEY`, `insert TEXT` (without keys),
-/// `compose TEXT` (as for Japanese) or `click SCRIPT`. Anything else is run as a script. Returns how many
-/// things the user did.
+/// `compose TEXT` (as for Japanese) or `click SCRIPT`, also as `Shift+click`, `double-click` and so on.
+/// Anything else is run as a script. Returns how many things the user did.
 pub fn act(mut b: relive.cdp.Browser, session: str, action: str) -> u64
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     if action.starts_with("type ") {
         for i in 5..action.len() { press(mut b, session, action[i..i + 1])? }
         return action.len() - 5
     }
+    let words = action.split_once(" ") ?? std.text.Pair { before: "", after: "" }
+    if words.before.ends_with("click") { return click(mut b, session, words.before, words.after)? }
     if action.starts_with("press ") { press(mut b, session, action.replace("press ", ""))? }
-    else if action.starts_with("click ") { click(mut b, session, action.replace("click ", ""))? }
     else if action.starts_with("insert ") {
         b.send(session, "Input.insertText", "{\"text\":${std.json.encode(action.replace("insert ", ""))}}")?
     } else if action.starts_with("compose ") {

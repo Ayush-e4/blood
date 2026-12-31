@@ -1,0 +1,67 @@
+/// Double clicks, right clicks and clicks with a key held.
+namespace relive.cli
+
+@tag("chrome") @timeout(ms: 60000)
+test "a double click arrives as one, also on something that moves" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        record_bug("search", ["double-click photo"], 150, folder.join("profile")?, file)?
+        assert summary(relive.recording.load(file)?).contains("1. double-click [id=\"photo\"]\n")
+        let outcome = try_run(["replay", file, "--headless"])?
+        assert outcome.text.contains("Same bug again: Error: Cannot like a photo that was shown 0 times")
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "two slow clicks stay two single clicks" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        record_bug("search", ["click photo", "click photo"], 1700, folder.join("profile")?, file)?
+        let saved = relive.recording.load(file)?
+        assert !std.json.encode(saved.steps).contains("count")
+        assert summary(saved).contains("1. click [id=\"photo\"]\n  2. click [id=\"photo\"]\n")
+        let outcome = try_run(["replay", file, "--headless"])?
+        assert outcome.text.contains("The page ended up the same")
+        assert outcome.code == DONE
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "clicks with Ctrl or Shift choose several, and a right click opens the app's menu" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        let person = "document.getElementsByName"
+        record_bug("search", [
+            "click team", "click $person('Cy')[0]", "Shift+click $person('Bo')[0]", "Control+click $person('Ann')[0]",
+            "right-click $person('Bo')[0]", "click remove",
+        ], 150, folder.join("profile")?, file)?
+        let steps = summary(relive.recording.load(file)?)
+        assert steps.contains("3. Shift+click [name=\"Bo\"]\n  4. Ctrl+click [name=\"Ann\"]\n  5. right-click [name=\"Bo\"]\n")
+        let outcome = try_run(["replay", file, "--headless"])?
+        assert outcome.text.contains("Same bug again: Error: Cannot remove Bo, Cy, Ann")
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a double click in an editor chooses a word, a triple click a line" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        let word = letters("memo.querySelector('b').firstChild", 1, 2)
+        record_bug("search", [
+            "double-click $word", "type 3", "triple-click ${letters("memo.lastChild.firstChild", 4, 5)}", "type x",
+        ], 150, folder.join("profile")?, file)?
+        let saved = relive.recording.load(file)?
+        assert summary(saved).contains("1. double-click html")
+        let outcome = try_run(["replay", file, "--headless"])?
+        assert outcome.text.contains("The page ended up the same")
+        assert outcome.code == DONE
+    }
+}

@@ -29,13 +29,30 @@ test "keeps Chrome's reason when a command is refused" {
 
 test "frames can arrive in pieces or together" {
     let rx = std.bytes.Bytes.new()
+    let searched: u64 = 0
     rx.push_str("{\"id\":")
-    assert take_frame(mut rx)? is .None
+    assert take_frame(mut rx, mut searched)? is .None
     rx.push_str("1}")
     rx.push_byte(0)
     rx.push_str("{}")
     rx.push_byte(0)
-    assert (take_frame(mut rx)? ?? "") == "{\"id\":1}"
-    assert (take_frame(mut rx)? ?? "") == "{}"
-    assert take_frame(mut rx)? is .None
+    assert (take_frame(mut rx, mut searched)? ?? "") == "{\"id\":1}"
+    assert (take_frame(mut rx, mut searched)? ?? "") == "{}"
+    assert take_frame(mut rx, mut searched)? is .None
+}
+
+test "each byte of a large frame is searched only once" {
+    let rx = std.bytes.Bytes.new()
+    let searched: u64 = 0
+    rx.push_str("first")
+    assert take_frame(mut rx, mut searched)? is .None
+    assert searched == 5
+    // An end that was not there before would only be found by searching again.
+    rx.clear()
+    rx.push_byte(0)
+    rx.push_str("irst, second")
+    assert take_frame(mut rx, mut searched)? is .None
+    rx.push_byte(0)
+    assert (take_frame(mut rx, mut searched)? ?? "").len() == 13
+    assert searched == 0
 }
