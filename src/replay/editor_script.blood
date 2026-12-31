@@ -35,9 +35,9 @@ pub const CARET: str = r#"((el, { anchor, focus }) => {
   };
 })"#
 
-/// Called with an element, `IN_PAGE`, its middle and what `CARET` returned. Returns where to click so that the
-/// caret lands in its recorded place, or the middle. Fonts differ between computers, so the place is
-/// looked up in the text. The click then also selects what was selected, such as a word.
+/// Called with an element, `IN_PAGE`, its middle and what `CARET` returned. Returns where to click so
+/// that the caret lands in its recorded place, or the middle. Fonts differ between computers, so the
+/// place is looked up in the text. The click then also selects what was selected, such as a word.
 pub const AIM: str = r#"((el, inPage, middle, { editor, end, select }) => {
   if (!middle) return null;
   el.ownerDocument.defaultView.addEventListener("click", select, { capture: true, once: true });

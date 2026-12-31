@@ -23,7 +23,8 @@ pub const IN_PAGE: str = r#"((el, { x, y }) => {
   return { x, y };
 })"#
 
-/// Called with an element or null, and `IN_PAGE`. Returns the middle of the element, or null if it is not ready.
+/// Called with an element or null, and `IN_PAGE`. Returns the middle of the element, or null if it is
+/// not ready.
 /// With `still`, an element that moves is not ready: pop-ups often jump to their place at first, and
 /// a click would land where they were.
 pub const FIND: str = r#"(async (el, inPage, still) => {

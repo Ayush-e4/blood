@@ -2,8 +2,8 @@
 namespace relive.recording
 
 /// Gives a list of lines: the address, the visible text and the form fields. Web components and
-/// frames are read too, passwords are not. Chrome's own error pages differ by cause, so only the address of
-/// those counts.
+/// frames are read too, passwords are not. Chrome's own error pages differ by cause, so only the
+/// address of those counts.
 pub const PAGE_STATE: str = r#"(() => {
   const lines = ["Address: " + location.href];
   if (location.protocol === "chrome-error:") return lines;
