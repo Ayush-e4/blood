@@ -11,8 +11,8 @@ pub struct Arriving {
     priv response: relive.recording.Response
 }
 
-/// Live streams never end, so their body cannot be read.
-priv fn is_stream(headers: Vec<relive.recording.Header>) -> bool {
+/// Live streams often never end.
+pub fn is_stream(headers: Vec<relive.recording.Header>) -> bool {
     for header in headers {
         if std.text.eq_ignore_ascii_case(header.name, "content-type") {
             return header.value.starts_with("text/event-stream")
@@ -64,11 +64,12 @@ pub fn Recorder.note_reply(mut r: Recorder, mut b: relive.cdp.Browser, params: s
         asked: 0, id: event.field("requestId")?.as_str()?, network_id: event.str_or("networkId", "")?, response,
     }
     if reply.response.failed && r.break_stream(reply.network_id) { return go_on(mut b, r.session, reply.id)? }
-    if reply.response.failed || is_stream(reply.response.headers) { return r.hand_over(mut b, move reply)? }
-    if may_be_slow(reply.response) && is_from_code(r.open, reply.network_id) {
+    let live = is_stream(reply.response.headers)
+    if !reply.response.failed && (live || may_be_slow(reply.response)) && is_from_code(r.open, reply.network_id) {
         let Arriving { id, network_id, response, .. } = move reply
         return r.start_stream(mut b, id, network_id, move response)?
     }
+    if reply.response.failed || live { return r.hand_over(mut b, move reply)? }
     reply.asked = b.ask(r.session, "Fetch.getResponseBody", "{\"requestId\":${std.json.encode(reply.id)}}")?
     r.arriving.push(move reply)
 }

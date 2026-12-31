@@ -1,0 +1,117 @@
+/// Gives the page the pieces of replies that came slowly, at their recorded moments.
+namespace relive.replay
+
+/// Later than any reply.
+priv const NEVER: u64 = 1_000_000_000_000
+
+/// A reply that began, and whose pieces are still to come.
+pub struct Flow {
+    priv id: str
+    priv reply: u64
+    /// Which request of the page asked for it.
+    priv turn: u64
+    /// The frame that wants the pieces, as Chrome calls it, or 0 until it has said so.
+    priv context: u64 = 0
+    priv body: Vec<u8> = []
+    /// The next piece, and where in `body` it begins.
+    priv next: u64 = 1
+    priv from: u64 = 0
+}
+
+/// Something to run in one frame.
+pub struct Call {
+    pub context: u64
+    pub script: str
+}
+
+/// Handles `Network.requestWillBeSent`. Only `fetch` and the stand-in for `EventSource`, which uses it,
+/// can take a reply in pieces.
+pub fn Answers.note_fetch(mut a: Answers, params: str) fails { std.json.Bad } {
+    let event = std.json.Cursor.new(std.bytes.of_str(params))
+    if event.str_or("type", "")? == "Fetch" { a.fetches.push(event.str_or("requestId", "")?) }
+}
+
+/// Whether the reply to a request comes in pieces.
+pub fn Answers.is_live(a: Answers, reply: u64, network: str) -> bool {
+    !a.responses[reply].pieces.is_empty() && a.fetches.contains(network)
+}
+
+/// When the page gets a reply that it has asked for, and after how many steps. One that cannot come in
+/// pieces is given as a whole, so only when all of it had come, if it ever had.
+pub fn Answers.due(a: Answers, reply: u64, network: str) -> (u64, u64) {
+    let saved = a.responses[reply]
+    if a.is_live(reply, network) { return (saved.at_ms, saved.after_step) }
+    if saved.unanswered { return (NEVER, NEVER) }
+    saved.complete()
+}
+
+/// Prepares the pieces of a reply whose beginning is sent now. Returns the name of the stream.
+pub fn Answers.start_flow(mut a: Answers, reply: u64, turn: u64) -> str {
+    let id = "$turn"
+    if a.responses[reply].pieces.len() > 1 {
+        let body = std.enc.base64_decode_vec(std.bytes.of_str(a.responses[reply].body_base64), .Standard) ?? []
+        a.flows.push(Flow { id: id.clone(), reply, turn, body })
+    }
+    id
+}
+
+/// Whether a `Runtime.bindingCalled` event comes from these stand-ins.
+pub fn is_stream_call(params: str) -> bool fails { std.json.Bad } {
+    std.json.Cursor.new(std.bytes.of_str(params)).str_or("name", "")? == STREAM_BINDING
+}
+
+/// Handles a message from the stand-ins in the page.
+pub fn Answers.hear_stream(mut a: Answers, params: str) fails { std.json.Bad } {
+    let event = std.json.Cursor.new(std.bytes.of_str(params))
+    let message = std.json.Cursor.new(std.bytes.of_str(event.field("payload")?.as_str()?))
+    let id = message.str_or("id", "")?
+    if message.str_or("what", "")? == "stop" {
+        a.flows.retain { f => f.id != id }
+        return
+    }
+    let context = event.u64_or("executionContextId", 0)?
+    for i in 0..a.flows.len() { if a.flows[i].id == id { a.flows[i].context = context } }
+}
+
+/// The next piece of a stream.
+pub fn Answers.next_piece(a: Answers, f: Flow) -> relive.recording.Piece { a.responses[f.reply].pieces[f.next].clone() }
+
+/// Whether the page has yet to get a piece from before `at_ms`.
+pub fn Answers.owes_piece(a: Answers, at_ms: u64) -> bool {
+    for f in a.flows { if a.awaited(a.next_piece(f).at_ms, at_ms) { return true } }
+    false
+}
+
+/// Takes a piece that is due, as a call to the stand-in. Pieces wait for their step and time, and for the
+/// replies and messages that came before them. `hurry` ignores all that.
+pub fn Answers.take_piece(mut a: Answers, s: Sockets, now_ms: u64, hurry: bool) -> Option<Call> {
+    for i in 0..a.flows.len() {
+        let piece = a.next_piece(a.flows[i])
+        if a.flows[i].context == 0 { continue }
+        let early = piece.after_step > s.step || piece.at_ms > now_ms || s.behind(piece.at_ms) || a.pending(piece.at_ms)
+        if early && !hurry { continue }
+        let (from, context) = (a.flows[i].from, a.flows[i].context)
+        let to = std.num.min(from + piece.size, a.flows[i].body.len())
+        let name = std.json.encode(a.flows[i].id)
+        let reply = a.responses[a.flows[i].reply]
+        let script = "push($name,\"${std.enc.base64_str(a.flows[i].body[from..to], .Standard)}\")"
+        let last = a.flows[i].next + 1 == reply.pieces.len()
+        if last && !reply.unanswered { script = if reply.failed { "fail($name)" } else { "end($name)" } }
+        a.flows[i].from = to
+        a.flows[i].next += 1
+        if last { let _ = try a.flows.remove(i) }
+        return .Some(Call { context, script: "window.__relive_streams?.$script" })
+    }
+    .None
+}
+
+/// Hands over the pieces that are due. Returns whether there were any.
+pub fn send_pieces(mut b: relive.cdp.Browser, session: str, mut a: Answers, s: Sockets, now_ms: u64, hurry: bool) -> bool
+    fails { relive.cdp.Error } {
+    let any = false
+    while a.take_piece(s, now_ms, hurry) is .Some(call) {
+        any = true
+        b.send(session, "Runtime.evaluate", "{\"contextId\":${call.context},\"expression\":${std.json.encode(call.script)}}")?
+    }
+    any
+}

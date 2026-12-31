@@ -50,7 +50,7 @@ pub fn saved_reply(open: Vec<OpenRequest>, id: str) -> Option<u64> {
 /// Whether the page's own code reads the reply to the request Chrome calls `id`.
 pub fn is_from_code(open: Vec<OpenRequest>, id: str) -> bool {
     for request in open {
-        if request.id == id { return request.kind == "Fetch" || request.kind == "XHR" }
+        if request.id == id { return request.kind == "Fetch" || request.kind == "XHR" || request.kind == "EventSource" }
     }
     false
 }

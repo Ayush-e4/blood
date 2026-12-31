@@ -1,0 +1,64 @@
+/// Replies that come piece by piece, such as the answers of a chat.
+namespace relive.cli
+
+@tag("chrome") @timeout(ms: 60000)
+test "streams that never end are recorded and repeated" {
+    provide { std.sys.Host } {
+        assert search_bug(["click log"], 600)?.contains("Same bug again: Error: No news 1 after line 1")
+    }
+}
+
+/// A reply to `path` that began after 100 ms. Its pieces followed at `times`; the last one may be the end.
+priv fn slow_reply(path: str, kind: str, parts: Vec<str>, times: Vec<u64>) -> relive.recording.Response {
+    let pieces: Vec<relive.recording.Piece> = [relive.recording.Piece { size: 0, at_ms: 100, after_step: 0 }]
+    for i in 0..times.len() {
+        let size = if i < parts.len() { parts[i].len() } else { 0 }
+        pieces.push(relive.recording.Piece { size, at_ms: times[i], after_step: 0 })
+    }
+    relive.recording.Response {
+        method: "GET", url: "http://localhost:3000$path", post_data: "", failed: false, status: 200,
+        headers: [relive.recording.Header { name: "Content-Type", value: kind.clone() }],
+        body_base64: std.enc.base64_str(std.bytes.of_str(std.text.join(parts, "")), .Standard), at_ms: 100, after_step: 0, pieces,
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "the page gets each piece of a reply by itself, and its end" {
+    provide { std.sys.Host } {
+        let r = small_recording()
+        let page = r#"<p id=chat></p><p id=log></p><p id=news></p><p id=old></p><script>
+const read = async (path, out) => {
+  try {
+    const reply = await fetch(path);
+    out.textContent = new URL(reply.url).pathname + " " + reply.headers.has("x-relive-stream");
+    for await (const piece of reply.body.pipeThrough(new TextDecoderStream())) out.textContent += " [" + piece + "]";
+    out.textContent += " end";
+  } catch (error) { out.textContent += " " + error.message; }
+};
+read("/chat", chat);
+read("/log", log);
+const source = new EventSource("/news");
+source.onmessage = ({ data }) => { news.textContent += "[" + data + "]"; };
+source.addEventListener("last", ({ data, lastEventId }) => { news.textContent += data + lastEventId + source.readyState; });
+const request = new XMLHttpRequest();
+request.open("GET", "/old");
+request.onload = () => { old.textContent = request.responseText + " " + chat.textContent.includes("end"); };
+request.send();
+</script>"#
+        r.responses[0].body_base64 = std.enc.base64_str(std.bytes.of_str(page), .Standard)
+        r.responses.push(slow_reply("/chat", "text/plain", ["Hel", "lo"], [200, 300, 400]))
+        let log = slow_reply("/log", "text/plain", ["one"], [200, 300])
+        log.failed = true
+        r.responses.push(move log)
+        let news = slow_reply("/news", "text/event-stream", ["data: a\ndata: b\r", "\n\r\nid: 7\nevent: last\nda", "ta:c\n\n"], [200, 300, 500])
+        news.unanswered = true
+        r.responses.push(move news)
+        // Only `fetch` gives pieces to the page. Others get the whole at its end.
+        r.responses.push(slow_reply("/old", "text/plain", ["whole"], [200, 600]))
+        r.page = .Some(relive.recording.PageState {
+            lines: ["Address: http://localhost:3000/", "/chat false [Hel] [lo] end", "/log false [one] network error", "[a b]c71", "whole true"],
+            at_ms: 600, after_step: 0,
+        })
+        assert outcome_of(r)?.text.contains("The page ended up the same")
+    }
+}

@@ -1,7 +1,7 @@
 /// Copies replies that may come slowly, such as the answers of a chat. The page gets every piece at once.
 namespace relive.record
 
-/// A reply that is complete this soon after it began is saved like any other.
+/// A reply that is complete this soon after it began is saved like any other, except live streams.
 priv const SLOW_MS: u64 = 100
 
 pub struct Stream {
@@ -117,7 +117,7 @@ priv fn Recorder.save_stream(mut r: Recorder, i: u64, complete: bool) needs { st
     let Stream { network_id, response, parts, pieces, broken, .. } = move stream
     response.body_base64 = join_base64(parts) ?? ""
     let end = relive.recording.Piece { size: 0, at_ms: r.now_ms(), after_step: r.recording.steps.len() }
-    let slow = end.at_ms - pieces[0].at_ms >= SLOW_MS
+    let slow = end.at_ms - pieces[0].at_ms >= SLOW_MS || is_stream(response.headers)
     response.at_ms = end.at_ms
     response.after_step = end.after_step
     if slow || !complete || broken {

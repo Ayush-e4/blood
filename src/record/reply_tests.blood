@@ -89,8 +89,7 @@ test "a live stream reaches the page while it is still open" {
         let script = "new EventSource('/api/news').onmessage = () => fetch('/api/total')"
         let r = record_search(script, CLOSE_TAB, "/api/total")?
         let .Some(news) = find_reply(r, "/api/news") else { assert false; return }
-        assert r.responses[news].body_base64 == ""
-        assert !r.responses[news].unanswered
+        assert r.responses[news].began()
     }
 }
 

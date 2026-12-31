@@ -1,0 +1,127 @@
+/// The stand-ins for `fetch` and `EventSource` that pages get when a recording has replies that came slowly.
+namespace relive.replay
+
+/// The function the stand-ins call to reach relive.
+pub const STREAM_BINDING: str = "__relive_stream"
+/// Marks a reply whose body comes later, in pieces. Its value names the stream.
+pub const STREAM_HEADER: str = "x-relive-stream"
+
+/// Every request is still made, and relive answers it. Only when that answer has the mark, the page gets
+/// one with a body that relive fills piece by piece, by calling the frame that asked.
+pub const STREAM_SCRIPT: str = r#"(() => {
+  const mark = "x-relive-stream";
+  // Kept for later, when the page may use these names for its own things.
+  const { fetch: ask, Response, Headers, ReadableStream, TextDecoder, AbortController } = window;
+  const tell = window.__relive_stream;
+  const open = new Map();
+  window.__relive_streams = {
+    push: (id, data) => {
+      const text = atob(data);
+      const bytes = new Uint8Array(text.length);
+      for (let i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+      open.get(id)?.enqueue(bytes);
+    },
+    end: (id) => {
+      open.get(id)?.close();
+      // Someone may be waiting with a buffer of their own.
+      open.get(id)?.byobRequest?.respond(0);
+      open.delete(id);
+    },
+    fail: (id, error = new TypeError("network error")) => { open.get(id)?.error(error); open.delete(id); },
+  };
+  const { fail } = window.__relive_streams;
+  const live = (reply, signal) => {
+    const id = reply.headers.get(mark);
+    if (!id) return reply;
+    const headers = new Headers(reply.headers);
+    headers.delete(mark);
+    const stop = () => tell(JSON.stringify({ what: "stop", id }));
+    const body = new ReadableStream({
+      type: "bytes",
+      start: (control) => { open.set(id, control); },
+      cancel: () => { open.delete(id); stop(); },
+    });
+    const { status, statusText, url, type, redirected } = reply;
+    // These cannot be chosen for a new reply.
+    const complete = (made) => Object.defineProperties(made, {
+      url: { value: url }, type: { value: type }, redirected: { value: redirected },
+      clone: { value: () => complete(Response.prototype.clone.call(made)) },
+    });
+    signal?.addEventListener("abort", () => { if (open.has(id)) { fail(id, signal.reason); stop(); } });
+    tell(JSON.stringify({ what: "open", id }));
+    return complete(new Response(body, { status, statusText, headers }));
+  };
+  const fetch = (input, init) => ask.call(window, input, init).then((reply) => live(reply, init?.signal ?? input?.signal));
+  window.fetch = fetch;
+
+  class EventSource extends EventTarget {
+    static CONNECTING = 0; static OPEN = 1; static CLOSED = 2;
+    CONNECTING = 0; OPEN = 1; CLOSED = 2;
+    onopen = null; onmessage = null; onerror = null;
+    readyState = 0;
+    #wait = 3000;
+    #last = "";
+    #stop = new AbortController();
+    constructor(url, { withCredentials = false } = {}) {
+      super();
+      this.url = new URL(url, document.baseURI).href;
+      this.withCredentials = withCredentials;
+      // As listeners, so that Chrome reports what they throw as the page's own errors.
+      for (const type of ["open", "message", "error"]) {
+        this.addEventListener(type, (event) => this["on" + type]?.(event));
+      }
+      this.#connect();
+    }
+    close() {
+      this.readyState = 2;
+      this.#stop.abort();
+    }
+    async #connect() {
+      try {
+        const reply = await fetch(this.url, {
+          headers: { accept: "text/event-stream" }, cache: "no-store", signal: this.#stop.signal,
+          credentials: this.withCredentials ? "include" : "same-origin",
+        });
+        if (this.readyState === 2) return;
+        if (reply.status !== 200 || !/^text\/event-stream\b/i.test(reply.headers.get("content-type"))) {
+          this.readyState = 2;
+          this.dispatchEvent(new Event("error"));
+          return;
+        }
+        this.readyState = 1;
+        this.dispatchEvent(new Event("open"));
+        await this.#read(reply.body.getReader(), new URL(reply.url).origin);
+      } catch {}
+      if (this.readyState === 2) return;
+      this.readyState = 0;
+      this.dispatchEvent(new Event("error"));
+      setTimeout(() => { if (this.readyState === 0) this.#connect(); }, this.#wait);
+    }
+    async #read(reader, origin) {
+      const decoder = new TextDecoder();
+      let [rest, data, type, id] = ["", [], "", this.#last];
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) return;
+        // A "\r" at the end may be the first half of a line's end.
+        const lines = (rest + decoder.decode(value, { stream: true })).split(/\r\n|\n|\r(?!$)/);
+        rest = lines.pop();
+        for (const line of lines) {
+          if (this.readyState === 2) return;
+          const [, name, text] = line.match(/^([^:]*):? ?([^]*)$/);
+          if (name === "data") data.push(text);
+          if (name === "event") type = text;
+          if (name === "id" && !text.includes("\0")) id = text;
+          if (name === "retry" && /^\d+$/.test(text)) this.#wait = +text;
+          if (line) continue;
+          this.#last = id;
+          if (data.length) {
+            this.dispatchEvent(new MessageEvent(type || "message", { data: data.join("\n"), origin, lastEventId: id }));
+          }
+          [data, type] = [[], ""];
+        }
+      }
+    }
+  }
+  window.EventSource = EventSource;
+})()"#

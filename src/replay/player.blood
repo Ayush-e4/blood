@@ -52,6 +52,10 @@ pub fn Player.start(mut b: relive.cdp.Browser, session: str, recording: relive.r
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$no_worker}")?
     let script = std.json.encode(relive.recording.own(SOCKET_SCRIPT))
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$script}")?
+    if recording.responses.count({ r => !r.pieces.is_empty() }) > 0 {
+        b.call(session, "Runtime.addBinding", "{\"name\":\"$STREAM_BINDING\"}")?
+        b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":${std.json.encode(relive.recording.own(STREAM_SCRIPT))}}")?
+    }
     b.call(session, "Fetch.enable", "{\"patterns\":[{\"urlPattern\":\"*\"}]}")?
     b.call(session, "Emulation.setTimezoneOverride", "{\"timezoneId\":${std.json.encode(recording.time_zone)}}")?
     let locale = std.json.encode(recording.locale.replace("-", "_"))
@@ -94,9 +98,11 @@ priv fn handle(mut p: Player, mut b: relive.cdp.Browser, event: relive.cdp.Messa
     fails { relive.cdp.Error, std.json.Bad } {
     match event.method {
         "Fetch.requestPaused" => p.answers.ask(mut b, p.session, event.body)?,
+        "Network.requestWillBeSent" => p.answers.note_fetch(event.body)?,
         "Network.loadingFinished" | "Network.loadingFailed" => p.answers.arrived(event.body)?,
         "Page.frameNavigated" => p.answers.navigated(event.body)?,
-        "Runtime.bindingCalled" => hear_socket(mut b, p.session, mut p.sockets, event.body)?,
+        "Runtime.bindingCalled" => if is_stream_call(event.body)? { p.answers.hear_stream(event.body)? }
+            else { hear_socket(mut b, p.session, mut p.sockets, event.body)? },
         "Page.javascriptDialogOpening" => p.dialogs.opened(event.body)?,
         "Runtime.exceptionThrown" => p.errors.push(relive.record.exception_line(event.body)?),
         "Runtime.consoleAPICalled" => if relive.record.logged_line(event.body)? is .Some(line) {
@@ -130,7 +136,8 @@ pub fn Player.run(mut p: Player, mut b: relive.cdp.Browser, time: u64)
         if quiet && excuse(mut p.sockets, mut p.answers, at - std.num.min(at, QUIET / MILLI)) { p.active_at = std.sys.Clock.now() }
         p.answers.send_due(mut b, p.session, p.sockets, at, p.hurry)?
         p.dialogs.send_due(mut b, p.session, at)?
-        if deliver(mut b, p.session, mut p.sockets, p.answers, at)? { p.active_at = std.sys.Clock.now() }
+        let pieces = send_pieces(mut b, p.session, mut p.answers, p.sockets, at, p.hurry)?
+        if deliver(mut b, p.session, mut p.sockets, p.answers, at)? || pieces { p.active_at = std.sys.Clock.now() }
     }
 }
 
