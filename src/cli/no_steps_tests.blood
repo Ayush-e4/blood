@@ -1,0 +1,11 @@
+/// What `record` says when it has saved the file.
+namespace relive.cli
+
+test "a recording without steps is saved with a warning" {
+    let r = small_recording()
+    let text = saved(r, "bug.relive")
+    assert text.starts_with("Saved bug.relive: 0 steps, 1 replies, 0 errors\nNo clicks or typing were recorded.")
+    assert text.contains("Send this file")
+    r.steps.push(relive.recording.Step { kind: "click", selector: "#go", value: "", at_ms: 0 })
+    assert saved(r, "bug.relive") == "Saved bug.relive: 1 steps, 1 replies, 0 errors\nSend this file to share the bug. It may include logins and keys used in this session.\n"
+}
