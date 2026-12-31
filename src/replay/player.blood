@@ -69,6 +69,8 @@ pub fn Player.start(mut b: relive.cdp.Browser, session: str, recording: relive.r
     let offset = recording.started_wall_ms - std.time.wall_ns() / 1_000_000
     let clock = std.json.encode(relive.recording.clock_script(offset))
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$clock}")?
+    let online = std.json.encode(online_script(recording.online))
+    b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$online}")?
     let started = std.sys.Clock.now()
     b.send(session, "Page.navigate", "{\"url\":${std.json.encode(recording.start_url)}}")?
     Player {
