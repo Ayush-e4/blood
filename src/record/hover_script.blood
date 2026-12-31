@@ -1,0 +1,67 @@
+/// Finds out where the mouse has to be before an element can be clicked, as for menus that only open
+/// under the mouse.
+namespace relive.record
+
+/// Called with functions of the capture script. Returns one that lists the elements the mouse was over
+/// when the given one appeared, and when what is in the list appeared itself.
+priv const HOVERS: str = r#"((on, hitBy, isElement, clickable, spotIn, selectorOf) => {
+  // What the mouse was over since the last click, and how far that had got at each look at the page.
+  let path = [], looks = [];
+  // Which look found each element first. Elements that are gone in between start again.
+  let seen, lookedAt, pause, timer;
+  const isShown = (el) => el.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+  const look = () => {
+    const began = performance.now();
+    looks.push(path.length);
+    const visit = (root) => {
+      for (const el of root.querySelectorAll("*")) {
+        if (!isShown(el)) seen.delete(el);
+        else if (!seen.has(el)) seen.set(el, looks.length - 1);
+        if (el.shadowRoot) visit(el.shadowRoot);
+      }
+    };
+    visit(document);
+    for (const each of path) each.since ??= seen.get(each.el);
+    lookedAt = performance.now();
+    // Large pages take longer, so they are looked at less often.
+    pause = Math.max(200, 50 * (lookedAt - began));
+  };
+  // After a click, the mouse is in the same place in a replay. What is there then needs nothing else.
+  const restart = () => {
+    path = path.slice(-1).map((last) => ({ ...last, since: 0 }));
+    looks = []; seen = new WeakMap(); lookedAt = performance.now(); pause = 200;
+    clearTimeout(timer);
+    timer = setTimeout(() => { if (!looks.length) look(); }, 100);
+  };
+  restart();
+  on("load", restart);
+  on("pointerup", restart);
+  on("mousemove", (event) => {
+    const hit = hitBy(event);
+    if (!event.isTrusted || !isElement(hit)) return;
+    const el = clickable(hit);
+    if (path.at(-1)?.el !== el) path.push({ el, spot: spotIn(el, event), at: performance.now(), since: seen.get(el) });
+    if (performance.now() - lookedAt > pause) look();
+  });
+  return (el) => {
+    look();
+    const needed = new Set(), done = new Set();
+    const add = (since) => {
+      if (!since || done.has(since)) return;
+      done.add(since);
+      // The element came between two looks, and so did what the mouse did to it.
+      for (const each of path.slice(Math.max(looks[since - 1] - 1, 0), looks[since])) {
+        if (each.el === el) continue;
+        needed.add(each);
+        add(each.since);
+      }
+    };
+    add(seen.get(el));
+    const hovers = path.filter((each) => needed.has(each) && each.el.isConnected)
+      .map(({ el, spot, at }) => ({ selector: selectorOf(el), spot, before_ms: Math.round(performance.now() - at) }));
+    return hovers.length ? hovers : undefined;
+  };
+})"#
+
+/// The script for the page.
+pub fn capture_script() -> str { CAPTURE_SCRIPT.replace("HOVERS", HOVERS) }

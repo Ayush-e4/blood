@@ -70,6 +70,11 @@ pub fn Step.goes_on(s: Step, before: Step) -> bool {
     next && before.selector == s.selector && before.held() == s.held()
 }
 
+/// Whether this is the next letter in the same field.
+pub fn Step.goes_on_writing(s: Step, before: Step) -> bool {
+    s.kind == "input" && before.kind == "input" && s.selector == before.selector
+}
+
 /// The text a key press writes, or empty if it does something else.
 pub fn Step.key_text(s: Step) -> str {
     let .Some(key) = s.key else { return "" }

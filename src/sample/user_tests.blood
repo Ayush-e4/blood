@@ -42,13 +42,18 @@ priv fn press(mut b: relive.cdp.Browser, session: str, name: str) fails { relive
 
 /// Clicks the middle of the element or text range that the script `target` gives. With a second one,
 /// drags the mouse from there to the right edge of that. `how` can be `right-click`, `double-click` or
-/// `triple-click`, after keys that are held meanwhile. Returns how many clicks that were.
+/// `triple-click`, after keys that are held meanwhile, or `hover`, which only moves the mouse there. Returns
+/// how many clicks that were.
 priv fn click(mut b: relive.cdp.Browser, session: str, how: str, target: str) -> u64
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     let page = "(it) => { const box = it.getBoundingClientRect(); let { x, y } = box, at = it.startContainer ?? it; for (let frame; (frame = at.ownerDocument.defaultView.frameElement); at = frame) { const outer = frame.getBoundingClientRect(), style = getComputedStyle(frame); x += outer.x + frame.clientLeft + parseFloat(style.paddingLeft); y += outer.y + frame.clientTop + parseFloat(style.paddingTop); } return { x, y, width: box.width, height: box.height }; }"
     let script = "JSON.stringify([$target].map($page).flatMap((box, i) => [box.x + box.width / (i ? 1 : 2), box.y + box.height / 2]))"
     let reply = b.call(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(relive.recording.own(script))}}")?
     let at = std.json.decode<Vec<f64>>(std.json.Cursor.new(std.bytes.of_str(reply)).field("result")?.str_or("value", "[]")?)?
+    if how == "hover" {
+        b.send(session, "Input.dispatchMouseEvent", "{\"type\":\"mouseMoved\",\"x\":${at[0]},\"y\":${at[1]}}")?
+        return 0
+    }
     let last = at.len() - 2
     let button = if how.contains("right-") { "\"button\":\"right\",\"buttons\":2" } else { "\"button\":\"left\",\"buttons\":1" }
     let times: u64 = if how.contains("double-") { 2 } else if how.contains("triple-") { 3 } else { 1 }
@@ -83,7 +88,7 @@ priv fn open(mut b: relive.cdp.Browser, session: str, path: str) needs { std.sys
 }
 
 /// Does what `action` says: `type TEXT` (plain letters), `press KEY`, `insert TEXT` (without keys),
-/// `compose TEXT` (as for Japanese) or `click SCRIPT`, also as `Shift+click`, `double-click` and so on.
+/// `compose TEXT` (as for Japanese) or `click SCRIPT`, also as `Shift+click`, `double-click`, `hover` and so on.
 /// With Chrome's own buttons: `reload`, `go -1` (back), `go 1` (forward) or `open PATH`.
 /// Anything else is run as a script. Returns how many things the user did.
 pub fn act(mut b: relive.cdp.Browser, session: str, action: str) -> u64
@@ -93,7 +98,7 @@ pub fn act(mut b: relive.cdp.Browser, session: str, action: str) -> u64
         return action.len() - 5
     }
     let words = action.split_once(" ") ?? std.text.Pair { before: "", after: "" }
-    if words.before.ends_with("click") { return click(mut b, session, words.before, words.after)? }
+    if words.before.ends_with("click") || words.before == "hover" { return click(mut b, session, words.before, words.after)? }
     if action == "reload" { b.send(session, "Page.reload", "{}")? }
     else if action.starts_with("go ") { go(mut b, session, std.text.parse_i64(words.after) ?? 0)? }
     else if action.starts_with("open ") { open(mut b, session, words.after)? }

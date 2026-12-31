@@ -37,11 +37,12 @@ pub fn Recorder.start(mut b: relive.cdp.Browser, session: str, url: str) -> Reco
     recording.seed = std.sys.Clock.now() % MAX_SEED + 1
     recording.exact_fields = true
     recording.random_by_place = true
-    let random = std.json.encode(relive.recording.own(relive.recording.random_script(recording.seed, true)))
+    recording.random_frames_by_site = true
+    let random = std.json.encode(relive.recording.own(relive.recording.random_script(recording.seed, true, true)))
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$random}")?
     let no_worker = std.json.encode(relive.recording.own(relive.recording.NO_SERVICE_WORKER))
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$no_worker}")?
-    let script = std.json.encode(relive.recording.own(CAPTURE_SCRIPT))
+    let script = std.json.encode(relive.recording.own(capture_script()))
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$script}")?
     let patterns = "{\"patterns\":[{\"urlPattern\":\"*\",\"requestStage\":\"Response\"}]}"
     b.call(session, "Fetch.enable", patterns)?

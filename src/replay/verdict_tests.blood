@@ -109,3 +109,14 @@ test "an earlier error with the same text is not the bug happening again" {
     // One that came a little too early still counts.
     assert judge(r, ["crash", "crash"], [], ["You rated 5"], 2) is .SameBug(_)
 }
+
+test "an error at the first letter of the last word is the bug too" {
+    let r = with_errors(["bug", "bug"], [110, 160])
+    for at_ms in [100u64, 150, 200] {
+        r.steps.push(relive.recording.Step { kind: "input", selector: "#q", value: "$at_ms", at_ms })
+    }
+    assert judge(r, ["bug", "bug"], [], ["You rated 3"]) is .SameBugOtherPage { .. }
+    // Typing somewhere else is a new thing to do.
+    r.steps[3].selector = "#other"
+    assert judge(r, ["bug", "bug"], [], ["You rated 3"]) is .OtherPage(_)
+}

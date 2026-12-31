@@ -60,6 +60,29 @@ pub struct Step {
     /// For clicks: the keys held meanwhile, added up as in `Key`.
     @std.Json(omit_empty)
     pub modifiers: Option<u64> = .None
+    /// For clicks with the mouse: where in the element. Older files do not say it.
+    @std.Json(omit_empty)
+    pub spot: Option<Spot> = .None
+    /// For clicks on something that only appeared under the mouse, such as an entry of a menu: what the
+    /// mouse was over before, in order.
+    @std.Json(omit_empty)
+    pub hovers: Vec<Hover> = []
+}
+
+@derive(std.Json)
+pub struct Hover {
+    pub selector: str
+    @std.Json(omit_empty)
+    pub spot: Option<Spot> = .None
+    /// How long before the click the mouse got there.
+    pub before_ms: u64
+}
+
+/// A place in an element, as shares of its width and height, counted from the top left.
+@derive(std.Json)
+pub struct Spot {
+    pub x: f64
+    pub y: f64
 }
 
 /// One WebSocket message.
@@ -123,6 +146,8 @@ pub struct Recording {
     pub seed: u64
     /// Whether each place in the app's code has its own random numbers. Older recordings do not.
     pub random_by_place: bool = false
+    /// Whether random numbers in frames depend on the site only. In older recordings the address counts too.
+    pub random_frames_by_site: bool = false
     /// In the order they opened.
     pub dialogs: Vec<Dialog> = []
     pub page: Option<PageState> = .None
@@ -196,8 +221,9 @@ pub fn Recording.actions(r: Recording) -> Vec<Step> {
             let same = actions[count - 1].kind == "input" && actions[count - 1].selector == step.selector
             if same { actions.truncate(count - 1) }
         } else if count > 0 && step.goes_on(actions[count - 1]) {
+            let hovers = actions[count - 1].hovers.clone()
             actions.truncate(count - 1)
-            actions.push(Step { kind: "clicks", ..step.clone() })
+            actions.push(Step { kind: "clicks", hovers, ..step.clone() })
             continue
         }
         actions.push(step.clone())

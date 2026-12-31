@@ -2,17 +2,19 @@
 namespace relive.replay
 
 /// The script that tells whether a step can be done now: it gives null until then. For steps with the
-/// mouse it gives the place to click, if wanted only once the target holds `still`.
-priv fn ready(step: relive.recording.Step, still: bool) -> str {
+/// mouse it gives the place to click, if wanted only once the target holds `still`. `stay` keeps the page
+/// from scrolling.
+priv fn ready(step: relive.recording.Step, still: bool, stay: bool = false) -> str {
     let target = element(step.selector)
     if step.is_typing() { return "$ENTER_EDITOR($target)" }
     if step.kind == "press" { return "$MOVE_KEYBOARD($target)" }
-    let .Some(caret) = step.caret else { return "$FIND($target,$IN_PAGE,$still)" }
+    let spot = if step.spot is .Some(at) { std.json.encode(at) } else { "null" }
+    let .Some(caret) = step.caret else { return "$FIND($target,$IN_PAGE,$still,$spot,$stay)" }
     let there = std.json.encode(caret)
     // Such a click selects what is around it. Any other one ends where the mouse was released.
     let inside = step.nth() > 1 || step.kind == "rightclick"
     let event = if step.kind == "rightclick" { "contextmenu" } else { "click" }
-    "(async (el, inPage) => el?.isContentEditable ? $AIM(el, inPage, await $FIND(el,inPage,$still), $CARET(el, $there), '$event', $inside) : $FIND(el,inPage,$still))($target,$IN_PAGE)"
+    "(async (el, inPage) => el?.isContentEditable ? $AIM(el, inPage, await $FIND(el,inPage,$still), $CARET(el, $there), '$event', $inside) : $FIND(el,inPage,$still,$spot,$stay))($target,$IN_PAGE)"
 }
 
 /// Repeats a change of a field.

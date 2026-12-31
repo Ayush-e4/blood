@@ -1,7 +1,7 @@
 namespace relive.record
 
 /// Loads the page once for each question, and returns the answers.
-priv fn ask_pages(url: str, seed: u64, by_place: bool, questions: Vec<str>) -> Vec<str>
+priv fn ask_pages(url: str, seed: u64, by_place: bool, questions: Vec<str>, frames_by_site: bool = true) -> Vec<str>
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
     fails { relive.cdp.Error, std.json.Bad, std.sys.IoError } {
     let profile = relive.cdp.make_profile()?
@@ -9,7 +9,7 @@ priv fn ask_pages(url: str, seed: u64, by_place: bool, questions: Vec<str>) -> V
     let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile, true)?
     defer browser.close()
     let session = browser.attach()?
-    let random = std.json.encode(relive.recording.random_script(seed, by_place))
+    let random = std.json.encode(relive.recording.random_script(seed, by_place, frames_by_site))
     browser.call(session, "Page.enable", "{}")?
     browser.call(session, "Runtime.enable", "{}")?
     browser.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$random}")?
@@ -162,5 +162,51 @@ test "random numbers in frames repeat, and differ between frames and loads" {
         assert ask_pages(shop.url(), 7, true, [FRAMES, ASK])? == seen
         // The page's own numbers do not depend on how many frames it had.
         assert ask_pages(shop.url(), 7, true, ["", ASK])?[1] == seen[1]
+    }
+}
+
+/// Numbers in two frames next to each other, one of which then shows another page. A LOOK into a frame
+/// while it is still empty is what a recording does now and then.
+priv const EARLY: str = r#"(async () => {
+  const ask = (frame) => frame.contentWindow.Math.random();
+  const opened = (frame) => new Promise((done) => { frame.onload = done; });
+  const add = async () => {
+    const frame = document.createElement("iframe");
+    frame.src = "/?frame";
+    document.body.append(frame);
+    if (LOOK) frame.contentDocument.body;
+    await opened(frame);
+    return frame;
+  };
+  const one = await add(), two = await add(), all = [ask(one), ask(two)];
+  one.src = "/?other";
+  await opened(one);
+  all.push(ask(one));
+  return new Set(all).size + " " + all.join(" ");
+})()"#
+
+@tag("chrome") @timeout(ms: 60000)
+test "random numbers in frames are the same if someone looked while they were empty" {
+    provide { std.sys.Host } {
+        let shop = relive.sample.Sample.open("cart")?
+        defer shop.close()
+        let unseen = ask_pages(shop.url(), 7, true, [EARLY.replace("LOOK", "0")])?
+        assert unseen[0].starts_with("3 0.")
+        assert ask_pages(shop.url(), 7, true, [EARLY.replace("LOOK", "1")])?[0] == unseen[0]
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "frames in recordings of older versions get the numbers they had" {
+    provide { std.sys.Host } {
+        let ask = r#"new Promise((done) => {
+          const frame = document.createElement("iframe");
+          frame.srcdoc = "<p>";
+          frame.onload = () => done(String(frame.contentWindow.eval("Math.random()")));
+          document.body.append(frame);
+        })"#
+        let shop = relive.sample.Sample.open("cart")?
+        defer shop.close()
+        assert ask_pages(shop.url(), 7, true, [ask], false)?[0] == "0.16764260465422876"
     }
 }
