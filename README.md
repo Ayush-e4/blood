@@ -31,11 +31,15 @@ opens it needs relive and Chrome, but not your server, database or code.
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Done. For `replay`: the same errors happened, pop-ups said the same, and the page ended up the same. |
+| 0 | Done. For `replay`: the bug happened again. |
 | 1 | The replay ended differently. |
 | 2 | The command line was wrong. |
 | 3 | The recording has nothing to compare, so the replay proves nothing. |
 | 4 | relive could not finish, for example because an element was not found. |
+
+The bug happened again if there were the same script errors, pop-ups said the same, and the page ended
+up the same. If an error came after the last thing you did, that error is the bug: relive then lists
+other differences on the page, but they do not change the exit code.
 
 A recording may include logins and keys used in that session. Check it before posting it publicly.
 

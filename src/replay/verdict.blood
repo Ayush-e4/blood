@@ -4,6 +4,9 @@ namespace relive.replay
 pub enum Verdict {
     /// Every recorded error happened again, and the page ended up the same if that is known.
     SameBug { error: str }
+    /// The errors happened again, the last one after everything the user did, so it is the bug. But
+    /// the pop-ups said something else, or the page ended up different.
+    SameBugOtherPage { error: str, change: Change }
     /// A recorded error did not happen.
     NotSeen { error: str }
     /// There were no errors to compare, but the pop-ups and the page were the same.
@@ -32,6 +35,13 @@ priv fn only_in(a: Vec<str>, b: Vec<str>) -> Vec<str> {
     found
 }
 
+/// Whether an error was the last thing that happened. An earlier one may have nothing to do with the
+/// bug: many pages log errors that nobody notices.
+priv fn ends_with_error(r: relive.recording.Recording) -> bool {
+    let last_step = if r.steps.is_empty() { 0 } else { r.steps[r.steps.len() - 1].at_ms }
+    r.last_error_ms > 0 && r.last_error_ms >= last_step
+}
+
 /// Compares a recording with the errors, the pop-ups and the page seen in its replay.
 pub fn judge(r: relive.recording.Recording, errors: Vec<str>, popups: Vec<str>, page: Vec<str>) -> Verdict {
     for error in r.errors {
@@ -44,7 +54,9 @@ pub fn judge(r: relive.recording.Recording, errors: Vec<str>, popups: Vec<str>, 
         after.append_cloned(page)
     }
     if before != after {
-        return .OtherPage(Change { gone: only_in(before, after), new: only_in(after, before) })
+        let change = Change { gone: only_in(before, after), new: only_in(after, before) }
+        if ends_with_error(r) { return .SameBugOtherPage { error: r.errors[r.errors.len() - 1].clone(), change } }
+        return .OtherPage(change)
     }
     if !r.errors.is_empty() { return .SameBug(r.errors[0].clone()) }
     if before.is_empty() { .NothingToCompare } else { .SamePage }
