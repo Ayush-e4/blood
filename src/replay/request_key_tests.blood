@@ -1,0 +1,49 @@
+namespace relive.replay
+
+/// 31 December 2026, 04:57:21 UTC.
+priv const NOW: u64 = 1_798_693_041_000
+
+test "hides the current time in its usual forms" {
+    assert without_times("/a?_=1798693041123&b=1", NOW) == "/a?_=<time>&b=1"
+    assert without_times("{\"at\":1798693040}", NOW) == "{\"at\":<time>}"
+    assert without_times("t=1798693041.25", NOW) == "t=<time>"
+    assert without_times("2026-12-31T04:57:21.123Z", NOW) == "2026-12-31T04<time>Z"
+    assert without_times("at=2026-12-31T04%3A57%3A21.123Z", NOW) == "at=2026-12-31T04<time>Z"
+}
+
+test "keeps ids, chosen dates and other numbers" {
+    for text in [
+        "/users/1234567890", "/orders/1798693041123456", "/a?from=1700000000000", "page=2&size=50",
+        "2026-12-31", "/v1.2.3/", "tel=5551234567", "", "100%", "2026-12-31T04", "héllo 12",
+    ] {
+        assert without_times(text, NOW) == text
+    }
+}
+
+test "different days and hours stay different" {
+    assert without_times("2026-12-01T00:00:00Z", NOW) != without_times("2026-11-01T00:00:00Z", NOW)
+    assert without_times("2026-12-31T08:00", NOW) != without_times("2026-12-31T09:00", NOW)
+}
+
+priv fn asked(url: str) -> relive.recording.Response {
+    relive.recording.Response {
+        method: "GET", url: url.clone(), post_data: "", failed: false, status: 200, headers: [],
+        body_base64: "", at_ms: 0, after_step: 0,
+    }
+}
+
+test "an exact match wins, then one that differs only by the time" {
+    let a = Answers.new([asked("/n?_=1798693041001"), asked("/n?_=1798693042002"), asked("/n?id=7")], NOW)
+    assert (a.pick("GET", "/n?_=1798693042002", "") ?? 9) == 1
+    assert (a.pick("GET", "/n?_=1798693041555", "") ?? 9) == 0
+    assert a.pick("GET", "/n?id=8", "") is .None
+    assert a.pick("POST", "/n?_=1798693041555", "") is .None
+    assert a.missing.len() == 2
+}
+
+test "repeated polls with a new time get their replies in order" {
+    let a = Answers.new([asked("/n?_=1798693041001"), asked("/n?_=1798693042002")], NOW)
+    assert (a.pick("GET", "/n?_=1798693041100", "") ?? 9) == 0
+    assert (a.pick("GET", "/n?_=1798693042100", "") ?? 9) == 1
+    assert (a.pick("GET", "/n?_=1798693043100", "") ?? 9) == 1
+}

@@ -1,0 +1,87 @@
+/// Recognizes a request that differs from a recorded one only by the time it was sent.
+namespace relive.replay
+
+priv const DAY_MS: u64 = 86_400_000
+
+/// `text` with each time from around `now_ms` replaced by `<time>`. That covers seconds and
+/// milliseconds since 1970, and the minutes and seconds of dates like `2026-12-31T10:20:30.123Z`.
+/// Other numbers stay, because they may be ids or something the user chose.
+pub fn without_times(text: str, now_ms: u64) -> str {
+    let bytes = std.bytes.of_str(text)
+    let out = std.bytes.Bytes.new()
+    let at: u64 = 0
+    while at < bytes.len() {
+        let end = digits_end(bytes, at)
+        if end == at {
+            out.push_byte(bytes[at])
+            at += 1
+            continue
+        }
+        let minutes = minutes_start(bytes, at, end)
+        if minutes > 0 {
+            out.push_bytes(bytes[at..minutes])
+            out.push_str("<time>")
+            at = clock_end(bytes, minutes)
+        } else if is_now(bytes[at..end], now_ms) {
+            out.push_str("<time>")
+            at = fraction_end(bytes, end)
+        } else {
+            out.push_bytes(bytes[at..end])
+            at = end
+        }
+    }
+    out.to_str() ?? text.clone()
+}
+
+priv fn digits_end(bytes: [u8], from: u64) -> u64 {
+    let at = from
+    while at < bytes.len() && std.text.is_ascii_digit(bytes[at]) { at += 1 }
+    at
+}
+
+/// Whether these digits are a moment within a day of `now_ms`.
+priv fn is_now(digits: [u8], now_ms: u64) -> bool {
+    if digits.len() != 10 && digits.len() != 13 { return false }
+    let value: u64 = 0
+    for d in digits { value = value * 10 + (d - '0').to_u64() }
+    if digits.len() == 10 { value = value * 1000 }
+    let apart = if value > now_ms { value - now_ms } else { now_ms - value }
+    apart < DAY_MS
+}
+
+/// Where the minutes start if a date and hour, like `2026-12-31T10`, start at `at`. Otherwise 0.
+priv fn minutes_start(bytes: [u8], at: u64, year_end: u64) -> u64 {
+    if year_end - at != 4 { return 0 }
+    let next = year_end
+    let marks: Vec<u8> = ['-', '-', 'T']
+    for mark in marks {
+        if next >= bytes.len() || bytes[next] != mark { return 0 }
+        if digits_end(bytes, next + 1) != next + 3 { return 0 }
+        next += 3
+    }
+    if colon_end(bytes, next) > next { next } else { 0 }
+}
+
+/// The end of a `:` at `at`, which addresses may write as `%3A`. Returns `at` if there is none.
+priv fn colon_end(bytes: [u8], at: u64) -> u64 {
+    if at < bytes.len() && bytes[at] == ':' { return at + 1 }
+    if at + 3 > bytes.len() || bytes[at] != '%' || bytes[at + 1] != '3' { return at }
+    if bytes[at + 2] == 'A' || bytes[at + 2] == 'a' { at + 3 } else { at }
+}
+
+/// The end of minutes, seconds and their fraction.
+priv fn clock_end(bytes: [u8], from: u64) -> u64 {
+    let at = from
+    for _ in 0..2 {
+        let digits = colon_end(bytes, at)
+        if digits == at || digits_end(bytes, digits) != digits + 2 { break }
+        at = digits + 2
+    }
+    fraction_end(bytes, at)
+}
+
+priv fn fraction_end(bytes: [u8], at: u64) -> u64 {
+    if at >= bytes.len() || bytes[at] != '.' { return at }
+    let end = digits_end(bytes, at + 1)
+    if end == at + 1 { at } else { end }
+}

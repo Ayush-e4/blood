@@ -4,6 +4,8 @@ namespace relive.replay
 pub struct Answers {
     priv responses: Vec<relive.recording.Response>
     priv used: Vec<bool>
+    /// When the recording started, in milliseconds since 1970, or 0 if unknown.
+    priv started_wall_ms: u64
     /// Requests that had no saved reply, as `METHOD URL`.
     pub missing: Vec<str>
     /// Requests waiting for their moment.
@@ -17,29 +19,39 @@ priv struct Waiting {
     reply: u64
 }
 
-pub fn Answers.new(move responses: Vec<relive.recording.Response>) -> Answers {
+pub fn Answers.new(move responses: Vec<relive.recording.Response>, started_wall_ms: u64 = 0) -> Answers {
     let used = Vec.filled(responses.len(), false)
-    Answers { responses, used, missing: [], waiting: [], expected_from: 0 }
+    Answers { responses, used, started_wall_ms, missing: [], waiting: [], expected_from: 0 }
 }
 
-/// The index of the reply for a request. Repeated requests get their replies in the
-/// recorded order; once those run out, the last one is repeated.
+/// The index of the reply for a request. A request that was not recorded gets the reply of one
+/// that differs only by the time it was sent.
 pub fn Answers.pick(mut a: Answers, method: str, url: str, post_data: str) -> Option<u64> {
-    let last: Option<u64> = .None
-    for i in 0..a.responses.len() {
-        let r = a.responses[i]
-        if r.method == method && r.url == url && r.post_data == post_data {
-            if !a.used[i] {
-                last = .Some(i)
-                break
-            }
-            if last is .None || !r.unanswered { last = .Some(i) }
+    let found = a.first_free { r => r.method == method && r.url == url && r.post_data == post_data }
+    if found is .None {
+        let now = a.started_wall_ms
+        let (address, body) = (without_times(url, now), without_times(post_data, now))
+        found = a.first_free { r =>
+            r.method == method && without_times(r.url, now) == address && without_times(r.post_data, now) == body
         }
     }
-    if last is .Some(i) {
+    if found is .Some(i) {
         a.used[i] = true
     } else {
         a.missing.push("$method $url")
+    }
+    found
+}
+
+/// Repeated requests get their replies in the recorded order; once those run out, the last one is
+/// repeated.
+priv fn Answers.first_free(a: Answers, matches: (relive.recording.Response) -> bool) -> Option<u64> {
+    let last: Option<u64> = .None
+    for i in 0..a.responses.len() {
+        let r = a.responses[i]
+        if !matches(r) { continue }
+        if !a.used[i] { return .Some(i) }
+        if last is .None || !r.unanswered { last = .Some(i) }
     }
     last
 }

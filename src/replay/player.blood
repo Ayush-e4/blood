@@ -68,7 +68,7 @@ pub fn Player.start(mut b: relive.cdp.Browser, session: str, recording: relive.r
     b.send(session, "Page.navigate", "{\"url\":${std.json.encode(recording.start_url)}}")?
     Player {
         session: session.clone(), errors: [], page: [], started, lag_ms: 0, active_at: started, hurry: false, typing_in: "",
-        answers: Answers.new(recording.responses.clone()),
+        answers: Answers.new(recording.responses.clone(), std.num.max(recording.started_wall_ms, 0).to_u64()),
         sockets: Sockets.new(recording.sockets.clone()),
         dialogs: Dialogs.new(recording.dialogs.clone()),
     }
