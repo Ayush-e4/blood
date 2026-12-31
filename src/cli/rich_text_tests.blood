@@ -9,14 +9,15 @@ priv fn letters(node: str, from: u64, to: u64) -> str {
 @tag("chrome") @timeout(ms: 60000)
 test "an editor that keeps its own text gets the same keys" {
     provide { std.sys.Host } {
+        // Clicks on the edge between two letters, because the side a click on a letter chooses depends
+        // on the font. The final text shows that the caret, the bold letter and the refused letter
+        // are repeated.
         let text = search_bug([
-            "click filter", "type lael =", "click filter.children[1]", "press ArrowRight", "press Control+b", "type b",
-            "press Control+i", "type s", "press Backspace", "click filter.lastChild", "press ArrowRight", "type x",
+            "click filter", "type lael =", "click ${letters("filter.children[1].firstChild", 1, 1)}", "press Control+b",
+            "type b", "press Control+i", "type s", "press Backspace",
+            "click ${letters("filter.lastChild.firstChild", 1, 1)}", "press ArrowRight", "type x",
         ], 60)?
-        // The error quotes the whole text, so the replay had the caret in the same places. Which side of a
-        // letter a click chooses depends on the font.
-        assert text.contains("Same bug again: Error: No label fits <i>l</i>")
-        assert text.contains("<b>b</b>") && text.contains("<i> </i><i>=</i>\n") && !text.contains("<i>s</i>")
+        assert text.contains("Same bug again: Error: No label fits <i>l</i><i>a</i><b>b</b><i>e</i><i>l</i><i> </i><i>=</i>")
     }
 }
 
