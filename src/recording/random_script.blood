@@ -22,7 +22,9 @@ priv const RANDOM_TEMPLATE: str = r#"(() => {
   } catch {
     if (frame) return;
   }
-  const opened = [load + frame, history.length, location.href].join("|");
+  // A look into a frame that is still empty runs this too early, and it does not run again once the
+  // page is there. The address is not known by then, but the site is.
+  const opened = [load + frame, history.length, frame && BY_SITE ? origin : location.href].join("|");
   const sequence = (name, place) => {
     const text = ["SEED", name, opened].join("|") + place;
     let h = 2166136261, d = 1;
@@ -114,9 +116,10 @@ priv const RANDOM_TEMPLATE: str = r#"(() => {
   };
 })()"#
 
-/// The script to run in every page before the app's own code. Without `by_place`, each function has one
-/// sequence for the whole page, as in recordings of older versions.
-pub fn random_script(seed: u64, by_place: bool) -> str {
+/// The script to run in every page before the app's own code. Recordings of older versions need other
+/// numbers: without `by_place`, each function has one sequence for the whole page, and without
+/// `frames_by_site`, the address of a frame counts too.
+pub fn random_script(seed: u64, by_place: bool, frames_by_site: bool) -> str {
     let count = if by_place { BY_PLACE } else { 0 }
-    RANDOM_TEMPLATE.replace("SEED", "$seed").replace("BY_PLACE", "$count")
+    RANDOM_TEMPLATE.replace("SEED", "$seed").replace("BY_PLACE", "$count").replace("BY_SITE", "$frames_by_site")
 }
