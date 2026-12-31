@@ -10,29 +10,32 @@ pub struct Answers {
     pub missing: Vec<str>
     /// Requests waiting for their moment.
     priv waiting: Vec<Waiting>
+    /// Network ids of requests whose replies were sent, but have not reached the page yet.
+    priv arriving: Vec<str>
     /// Replies before this one are no longer expected to be asked for.
     priv expected_from: u64
 }
 
 priv struct Waiting {
     request: str
+    network: str
     reply: u64
 }
 
 pub fn Answers.new(move responses: Vec<relive.recording.Response>, started_wall_ms: u64 = 0) -> Answers {
     let used = Vec.filled(responses.len(), false)
-    Answers { responses, used, started_wall_ms, missing: [], waiting: [], expected_from: 0 }
+    Answers { responses, used, started_wall_ms, missing: [], waiting: [], arriving: [], expected_from: 0 }
 }
 
 /// The index of the reply for a request. A request that was not recorded gets the reply of one
-/// that differs only by the time it was sent.
+/// that differs only by the time it was sent or by a random mark.
 pub fn Answers.pick(mut a: Answers, method: str, url: str, post_data: str) -> Option<u64> {
     let found = a.first_free { r => r.method == method && r.url == url && r.post_data == post_data }
     if found is .None {
         let now = a.started_wall_ms
-        let (address, body) = (without_times(url, now), without_times(post_data, now))
+        let (address, body) = (lasting_part(url, now), lasting_part(post_data, now))
         found = a.first_free { r =>
-            r.method == method && without_times(r.url, now) == address && without_times(r.post_data, now) == body
+            r.method == method && lasting_part(r.url, now) == address && lasting_part(r.post_data, now) == body
         }
     }
     if found is .Some(i) {
@@ -83,12 +86,14 @@ pub fn Answers.ask(mut a: Answers, mut b: relive.cdp.Browser, session: str, para
     fails { relive.cdp.Error, std.json.Bad } {
     let event = std.json.Cursor.new(std.bytes.of_str(params))
     let id = event.field("requestId")?.as_str()?
+    let network = event.str_or("networkId", "")?
+    a.forget(network) // A redirect arrived, and the same request goes on.
     let request = event.field("request")?
     let picked = a.pick(
         request.str_or("method", "GET")?, request.str_or("url", "")?, request.str_or("postData", "")?)
     match picked {
         // Without an answer, the page cancels it as it did before.
-        .Some(reply) => if !a.responses[reply].unanswered { a.waiting.push(Waiting { request: id, reply }) }
+        .Some(reply) => if !a.responses[reply].unanswered { a.waiting.push(Waiting { request: id, network, reply }) }
         .None => refuse(mut b, session, id)?
     }
 }
@@ -106,8 +111,18 @@ pub fn Answers.take_due(mut a: Answers, step: u64, now_ms: u64, hurry: bool) -> 
     (try a.waiting.remove(first)).ok()
 }
 
-/// Whether the page has yet to ask for something it had before the next step when recorded.
+/// Handles `Network.loadingFinished` and `Network.loadingFailed`.
+pub fn Answers.arrived(mut a: Answers, params: str) fails { std.json.Bad } {
+    a.forget(std.json.Cursor.new(std.bytes.of_str(params)).str_or("requestId", "")?)
+}
+
+priv fn Answers.forget(mut a: Answers, network: str) {
+    a.arriving = [id.clone() for id in a.arriving if id != network]
+}
+
+/// Whether the page has yet to ask for or be sent something it had before the next step when recorded.
 pub fn Answers.behind(a: Answers, step: u64) -> bool {
+    for w in a.waiting { if a.responses[w.reply].after_step <= step { return true } }
     for i in a.expected_from..a.responses.len() {
         if a.responses[i].after_step > step { return false }
         if !a.used[i] { return true }
@@ -126,6 +141,7 @@ pub fn Answers.give_up(mut a: Answers, step: u64) {
 pub fn Answers.send_due(mut a: Answers, mut b: relive.cdp.Browser, session: str, step: u64, now_ms: u64, hurry: bool)
     fails { relive.cdp.Error } {
     while a.take_due(step, now_ms, hurry) is .Some(due) {
+        if due.network != "" { a.arriving.push(due.network.clone()) }
         let saved = a.responses[due.reply]
         if saved.failed {
             refuse(mut b, session, due.request)?

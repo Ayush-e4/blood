@@ -18,6 +18,9 @@ priv const CATCH_UP: u64 = 2_000 * MILLI
 /// How much later than recorded an error or the final page may come.
 priv const GRACE_MS: u64 = 2_000
 
+/// Answers once the page has shown what it got and has nothing else to do.
+priv const IDLE: str = "new Promise((done) => requestIdleCallback(() => done(true), { timeout: 500 }))"
+
 pub struct Player {
     priv session: str
     priv answers: Answers
@@ -88,6 +91,7 @@ priv fn handle(mut p: Player, mut b: relive.cdp.Browser, event: relive.cdp.Messa
     fails { relive.cdp.Error, std.json.Bad } {
     match event.method {
         "Fetch.requestPaused" => p.answers.ask(mut b, p.session, event.body)?,
+        "Network.loadingFinished" | "Network.loadingFailed" => p.answers.arrived(event.body)?,
         "Runtime.bindingCalled" => hear_socket(mut b, p.session, mut p.sockets, event.body)?,
         "Page.javascriptDialogOpening" => p.dialogs.opened(event.body)?,
         "Runtime.exceptionThrown" => p.errors.push(relive.record.exception_line(event.body)?),
@@ -128,18 +132,25 @@ pub fn Player.run(mut p: Player, mut b: relive.cdp.Browser, time: u64)
 priv fn wait_for_turn(mut p: Player, mut b: relive.cdp.Browser, at_ms: u64)
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     while p.now_ms() < at_ms { p.run(mut b, TICK)? }
-    if !p.answers.behind(p.sockets.step) { return }
     let deadline = std.sys.Clock.now() + CATCH_UP
-    while p.answers.behind(p.sockets.step) && std.sys.Clock.now() < deadline { p.run(mut b, TICK)? }
-    p.answers.give_up(p.sockets.step)
-    p.run(mut b, QUIET)?
+    if p.answers.behind(p.sockets.step) {
+        while p.answers.behind(p.sockets.step) && std.sys.Clock.now() < deadline { p.run(mut b, TICK)? }
+        p.answers.give_up(p.sockets.step)
+        p.run(mut b, QUIET)?
+    }
+    // Chrome does not report every arrival, for example those of shared workers.
+    while !p.answers.arriving.is_empty() && std.sys.Clock.now() < deadline {
+        if std.sys.Clock.now() - p.active_at > 2 * QUIET { break }
+        p.run(mut b, TICK)?
+    }
+    p.answers.arriving = []
 }
 
 /// Runs a script and returns the raw JSON of its value. `None` if the page was not ready.
 /// The page is served meanwhile, because Chrome does not answer until an opening page arrives.
 priv fn evaluate(mut p: Player, mut b: relive.cdp.Browser, script: str) -> Option<str>
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
-    let params = "{\"returnByValue\":true,\"expression\":${std.json.encode(script)}}"
+    let params = "{\"returnByValue\":true,\"awaitPromise\":true,\"expression\":${std.json.encode(script)}}"
     let id = b.ask(p.session, "Runtime.evaluate", params)?
     let deadline = std.sys.Clock.now() + ANSWER_LIMIT
     while std.sys.Clock.now() < deadline {
@@ -195,6 +206,7 @@ priv fn press_enter(p: Player, mut b: relive.cdp.Browser) fails { relive.cdp.Err
 pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.recording.Step)
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     wait_for_turn(mut p, mut b, step.at_ms)?
+    if step.kind == "click" || step.kind == "enter" { evaluate(mut p, mut b, IDLE)? }
     if p.typing_in != "" && (step.kind != "input" || step.selector != p.typing_in) {
         evaluate(mut p, mut b, "$DONE_TYPING(${element(p.typing_in)})")?
         p.typing_in = ""

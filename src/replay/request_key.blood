@@ -1,5 +1,28 @@
-/// Recognizes a request that differs from a recorded one only by the time it was sent.
+/// Recognizes a request that differs from a recorded one only by parts that are new every time.
 namespace relive.replay
+
+/// Chrome puts this and 16 random characters between the fields of a form sent with `FormData`.
+priv const BOUNDARY: str = "----WebKitFormBoundary"
+priv const BOUNDARY_ID: u64 = 16
+
+/// The part of an address or a body that stays the same from run to run.
+pub fn lasting_part(text: str, now_ms: u64) -> str { without_times(without_marks(text), now_ms) }
+
+/// `text` without random marks: the ones between form fields, and the one that Socket.IO adds to
+/// each address so that no reply comes from a cache.
+priv fn without_marks(text: str) -> str {
+    let kept = ""
+    let at: u64 = 0
+    while (try text.find_from(BOUNDARY, at)) is .Ok(found) {
+        kept.push(text[at..found + BOUNDARY.len()])
+        at = std.num.min(found + BOUNDARY.len() + BOUNDARY_ID, text.len())
+    }
+    kept.push(text[at..text.len()])
+    if !kept.contains("EIO=") || !kept.contains("transport=polling") { return kept }
+    let start = kept.find("&t=") ?? kept.len()
+    let end = kept.find_from("&", std.num.min(start + 1, kept.len())) ?? kept.len()
+    "${kept[0..start]}${kept[end..kept.len()]}"
+}
 
 priv const DAY_MS: u64 = 86_400_000
 

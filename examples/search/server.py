@@ -37,9 +37,15 @@ class Search(http.server.BaseHTTPRequestHandler):
             return self.reply("application/json", b'["pen", "mug"]', pause=1)
         elif url.path == "/api/news":
             return self.reply("text/event-stream", b"data: 1\n\ndata: 2\n\n", pause=60)
+        elif url.path == "/api/files":
+            answer = {"files": ["notes.txt"]}
         elif url.path == "/api/total":
             answer = {"total": 2}
         self.reply("application/json", json.dumps(answer).encode())
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers["Content-Length"]))
+        self.reply("application/json", b'{"stars": 1}')
 
     def reply(self, kind, body, cookies=(), pause=0):
         self.send_response(200)

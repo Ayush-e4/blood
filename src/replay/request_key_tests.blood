@@ -25,6 +25,26 @@ test "different days and hours stay different" {
     assert without_times("2026-12-31T08:00", NOW) != without_times("2026-12-31T09:00", NOW)
 }
 
+priv fn form(mark: str, name: str) -> str {
+    "------WebKitFormBoundary$mark\r\nContent-Disposition: form-data; name=\"$name\"\r\n\r\nAda\r\n------WebKitFormBoundary$mark--\r\n"
+}
+
+test "hides the random marks between form fields" {
+    let one = lasting_part(form("ochZZ7glILHubaqI", "user"), NOW)
+    assert one == lasting_part(form("AAAAbbbbCCCC1234", "user"), NOW)
+    assert one != lasting_part(form("AAAAbbbbCCCC1234", "email"), NOW)
+    assert one.contains("name=\"user\"\r\n\r\nAda")
+    assert lasting_part("ends with ----WebKitFormBoundaryAAAA", NOW) == "ends with ----WebKitFormBoundary"
+}
+
+test "hides the mark that Socket.IO adds to an address" {
+    let start = "http://a/socket.io/?EIO=4&transport=polling"
+    assert lasting_part("$start&t=53wjcmnb", NOW) == start
+    assert lasting_part("$start&t=Nxk_3-.0&sid=BGzt", NOW) == "$start&sid=BGzt"
+    assert lasting_part("$start&sid=BGzt", NOW) == "$start&sid=BGzt"
+    assert lasting_part("http://a/search?q=x&t=53wjcmnb", NOW) == "http://a/search?q=x&t=53wjcmnb"
+}
+
 priv fn asked(url: str) -> relive.recording.Response {
     relive.recording.Response {
         method: "GET", url: url.clone(), post_data: "", failed: false, status: 200, headers: [],
