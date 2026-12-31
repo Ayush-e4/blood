@@ -46,7 +46,7 @@ pub fn read_reply(params: str) -> relive.recording.Response fails { std.json.Bad
 }
 
 /// Reads the body from Chrome's answer, as base64. Redirects have none.
-priv fn read_body(answer: relive.cdp.Message) -> str fails { std.json.Bad } {
+pub fn read_body(answer: relive.cdp.Message) -> str fails { std.json.Bad } {
     if !answer.error.is_empty() { return "" }
     let result = std.json.Cursor.new(std.bytes.of_str(answer.body))
     let body = result.str_or("body", "")?
@@ -54,7 +54,8 @@ priv fn read_body(answer: relive.cdp.Message) -> str fails { std.json.Bad } {
     std.enc.base64_str(std.bytes.of_str(body), .Standard)
 }
 
-/// Takes the reply Chrome paused on. If it has a body, the page gets it once that has arrived.
+/// Takes the reply Chrome paused on. If it has a body, the page gets it once that has arrived, or piece
+/// by piece if that may take long.
 pub fn Recorder.note_reply(mut r: Recorder, mut b: relive.cdp.Browser, params: str)
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     let response = read_reply(params)?
@@ -62,7 +63,12 @@ pub fn Recorder.note_reply(mut r: Recorder, mut b: relive.cdp.Browser, params: s
     let reply = Arriving {
         asked: 0, id: event.field("requestId")?.as_str()?, network_id: event.str_or("networkId", "")?, response,
     }
+    if reply.response.failed && r.break_stream(reply.network_id) { return go_on(mut b, r.session, reply.id)? }
     if reply.response.failed || is_stream(reply.response.headers) { return r.hand_over(mut b, move reply)? }
+    if may_be_slow(reply.response) && is_from_code(r.open, reply.network_id) {
+        let Arriving { id, network_id, response, .. } = move reply
+        return r.start_stream(mut b, id, network_id, move response)?
+    }
     reply.asked = b.ask(r.session, "Fetch.getResponseBody", "{\"requestId\":${std.json.encode(reply.id)}}")?
     r.arriving.push(move reply)
 }
@@ -70,6 +76,7 @@ pub fn Recorder.note_reply(mut r: Recorder, mut b: relive.cdp.Browser, params: s
 /// Takes the body of one of the replies on their way.
 pub fn Recorder.note_body(mut r: Recorder, mut b: relive.cdp.Browser, answer: relive.cdp.Message)
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    r.note_buffered(answer)?
     for i in 0..r.arriving.len() {
         if r.arriving[i].asked != answer.id { continue }
         let .Some(reply) = (try r.arriving.remove(i)).ok() else { return }
@@ -81,10 +88,19 @@ pub fn Recorder.note_body(mut r: Recorder, mut b: relive.cdp.Browser, answer: re
 /// Lets the page have a reply, and saves it.
 priv fn Recorder.hand_over(mut r: Recorder, mut b: relive.cdp.Browser, move reply: Arriving)
     needs { std.sys.Clock } fails { relive.cdp.Error } {
-    b.send(r.session, "Fetch.continueRequest", "{\"requestId\":${std.json.encode(reply.id)}}")?
+    go_on(mut b, r.session, reply.id)?
     let Arriving { network_id, response, .. } = move reply
     response.at_ms = r.now_ms()
     response.after_step = r.recording.steps.len()
+    r.save_reply(network_id, move response)
+}
+
+/// Lets a reply that Chrome paused go on to the page.
+pub fn go_on(mut b: relive.cdp.Browser, session: str, id: str) fails { relive.cdp.Error } {
+    let _ = b.send(session, "Fetch.continueRequest", "{\"requestId\":${std.json.encode(id)}}")?
+}
+
+pub fn Recorder.save_reply(mut r: Recorder, network_id: str, move response: relive.recording.Response) {
     response.headers.append_move(take_cookies(mut r.cookies, network_id))
     r.recording.responses.push(move response)
     note_saved(r.recording, mut r.open, network_id)

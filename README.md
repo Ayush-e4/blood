@@ -78,6 +78,8 @@ python3 examples/cart/server.py
 - Frames that show another site are not recorded, and reach no server in a replay. Sandboxed
   frames get new random numbers
 - WebSockets of workers and requests of shared workers are not repeated
+- A reply that came piece by piece, such as the answer of a chat, is repeated as a whole at its end, or
+  not at all if it never ended
 - Server-sent events, file uploads and extra tabs are not recorded
 - Service workers are not installed, so bugs in offline modes and push messages cannot be recorded
 

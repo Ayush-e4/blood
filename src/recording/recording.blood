@@ -23,8 +23,30 @@ pub struct Response {
     /// When the page received it, and how many steps the user had done by then.
     pub at_ms: u64
     pub after_step: u64
-    /// There was no reply: the page cancelled the request, or the recording ended first.
+    /// There was no reply, or no end of it: the page cancelled the request, or the recording ended first.
     pub unanswered: bool = false
+    /// For a reply that came slowly: when each part of the body did. Then `at_ms` is when it began.
+    @std.Json(omit_empty)
+    pub pieces: Vec<Piece> = []
+}
+
+/// A part of a reply that came slowly.
+@derive(std.Json)
+pub struct Piece {
+    /// In bytes. The last piece is empty if the reply came to its end.
+    pub size: u64
+    pub at_ms: u64
+    pub after_step: u64
+}
+
+/// Whether the page got at least the beginning of a reply.
+pub fn Response.began(r: Response) -> bool { !r.unanswered || !r.pieces.is_empty() }
+
+/// When all of a reply had come, and how many steps the user had done by then.
+pub fn Response.complete(r: Response) -> (u64, u64) {
+    if r.pieces.is_empty() { return (r.at_ms, r.after_step) }
+    let last = r.pieces[r.pieces.len() - 1]
+    (last.at_ms, last.after_step)
 }
 
 /// One thing the user did.

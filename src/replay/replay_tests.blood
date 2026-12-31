@@ -55,6 +55,20 @@ priv fn at_step(step: u64) -> Sockets {
     s
 }
 
+test "a reply that came slowly is given once all of it had come, and holds back no other" {
+    let a = race()
+    a.responses[1].pieces = [
+        relive.recording.Piece { size: 0, at_ms: 100, after_step: 2 },
+        relive.recording.Piece { size: 4, at_ms: 700, after_step: 3 },
+    ]
+    wait_for(mut a, "/ab")
+    wait_for(mut a, "/a")
+    assert due(mut a, at_step(2), 600) == "/a"
+    assert due(mut a, at_step(2), 700) == ""
+    assert due(mut a, at_step(3), 699) == ""
+    assert due(mut a, at_step(3), 700) == "/ab"
+}
+
 test "replies wait for their step and time, and keep their order" {
     let a = race()
     wait_for(mut a, "/a")

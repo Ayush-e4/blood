@@ -127,17 +127,25 @@ pub fn Answers.ask(mut a: Answers, mut b: relive.cdp.Browser, session: str, para
     }
 }
 
+/// When the page gets a reply that it has asked for, and after how many steps. One that came slowly is
+/// given as a whole, so only when all of it had come.
+priv fn Answers.due(a: Answers, reply: u64) -> (u64, u64) { a.responses[reply].complete() }
+
 /// The next request to answer. Replies keep their recorded order, their recorded time and their
 /// side of each step, and come after the socket messages that they followed. `hurry` ignores all but
 /// the order of replies.
 pub fn Answers.take_due(mut a: Answers, s: Sockets, step: u64, now_ms: u64, hurry: bool) -> Option<Waiting> {
     if a.waiting.is_empty() { return .None }
     let first = 0
+    let (at_ms, after_step) = a.due(a.waiting[0].reply)
     for i in 1..a.waiting.len() {
-        if a.waiting[i].reply < a.waiting[first].reply { first = i }
+        let (ms, after) = a.due(a.waiting[i].reply)
+        if ms > at_ms || (ms == at_ms && a.waiting[i].reply > a.waiting[first].reply) { continue }
+        first = i
+        at_ms = ms
+        after_step = after
     }
-    let reply = a.responses[a.waiting[first].reply]
-    if !hurry && (reply.after_step > step || reply.at_ms > now_ms || s.behind(reply.at_ms)) { return .None }
+    if !hurry && (after_step > step || at_ms > now_ms || s.behind(at_ms)) { return .None }
     (try a.waiting.remove(first)).ok()
 }
 
@@ -164,7 +172,8 @@ pub fn Answers.navigated(mut a: Answers, params: str) fails { std.json.Bad } {
 }
 
 priv fn Answers.awaited(a: Answers, reply: u64, at_ms: u64) -> bool {
-    a.responses[reply].at_ms >= a.excused_ms && a.responses[reply].at_ms < at_ms
+    let (due_ms, _) = a.due(reply)
+    due_ms >= a.excused_ms && due_ms < at_ms
 }
 
 /// Whether a reply from before `at_ms` has not reached the page yet.
@@ -181,15 +190,15 @@ pub fn Answers.pending(a: Answers, at_ms: u64) -> bool {
 pub fn Answers.first_held(a: Answers, step: u64, now_ms: u64) -> Option<u64> {
     let first: Option<u64> = .None
     for w in a.waiting {
-        let reply = a.responses[w.reply]
-        if reply.after_step <= step && reply.at_ms <= now_ms { first = .Some(std.num.min(first ?? reply.at_ms, reply.at_ms)) }
+        let (at_ms, after_step) = a.due(w.reply)
+        if after_step <= step && at_ms <= now_ms { first = .Some(std.num.min(first ?? at_ms, at_ms)) }
     }
     first
 }
 
 /// Whether the page has yet to ask for or be sent something it had before the next step when recorded.
 pub fn Answers.behind(a: Answers, step: u64) -> bool {
-    for w in a.waiting { if a.responses[w.reply].after_step <= step { return true } }
+    for w in a.waiting { if a.due(w.reply).1 <= step { return true } }
     for i in a.expected_from..a.responses.len() {
         if a.responses[i].after_step > step { return false }
         if !a.used[i] { return true }
