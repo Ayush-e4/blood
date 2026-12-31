@@ -30,6 +30,18 @@ test "a saved recording reads back the same" {
     }
 }
 
+test "files from before each place had its own random numbers still load" {
+    provide { std.sys.MemFs } {
+        let r = Recording.new("http://localhost/")
+        r.random_by_place = true
+        let text = std.json.encode(r)
+        assert std.json.decode<Recording>(text)?.random_by_place
+        let older = text.replace(",\"random_by_place\":true", "")
+        assert older != text
+        assert !std.json.decode<Recording>(older)?.random_by_place
+    }
+}
+
 priv fn load_error(path: str) -> str needs { std.sys.Fs } {
     try { load(path)?; "" } catch { Unreadable { message } => message }
 }

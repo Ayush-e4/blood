@@ -92,6 +92,7 @@ test "live messages are replayed with the server off" {
         let saved = relive.recording.load(file)?
         assert saved.sockets.len() == 1
         assert saved.sockets[0].frames.len() == 6
+        assert saved.random_by_place
         let outcome = try_run(["replay", file, "--headless"])?
         assert outcome.text.contains("Same bug again: TypeError")
         assert outcome.code == 0
