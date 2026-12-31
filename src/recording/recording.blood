@@ -146,6 +146,8 @@ pub struct Recording {
     pub seed: u64
     /// Whether each place in the app's code has its own random numbers. Older recordings do not.
     pub random_by_place: bool = false
+    /// Whether random numbers in frames depend on the site only. In older recordings the address counts too.
+    pub random_frames_by_site: bool = false
     /// In the order they opened.
     pub dialogs: Vec<Dialog> = []
     pub page: Option<PageState> = .None
