@@ -182,3 +182,20 @@ test "a request the page cancels is cancelled again" {
         assert search_bug(["report.click()"], 150)?.contains("Same bug again: Error: The report took too long")
     }
 }
+
+@tag("chrome") @timeout(ms: 60000)
+test "a replay uses the recorded window size" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        record_bug("search", ["tour.click()"], 150, folder.join("profile")?, file)?
+        let r = relive.recording.load(file)?
+        assert r.width > 0 && r.height > 0
+        r.width = 1_400
+        r.height = 900
+        r.errors = ["Error: No room for the tour at 1400 by 900"]
+        r.save(file)?
+        assert try_run(["replay", file, "--headless"])?.text.contains("Same bug again")
+    }
+}

@@ -55,6 +55,10 @@ pub fn Player.start(mut b: relive.cdp.Browser, session: str, recording: relive.r
     b.call(session, "Emulation.setTimezoneOverride", "{\"timezoneId\":${std.json.encode(recording.time_zone)}}")?
     let locale = std.json.encode(recording.locale.replace("-", "_"))
     b.call(session, "Emulation.setLocaleOverride", "{\"locale\":$locale}")?
+    if recording.width > 0 && recording.height > 0 {
+        let size = "\"width\":${recording.width},\"height\":${recording.height}"
+        b.call(session, "Emulation.setDeviceMetricsOverride", "{$size,\"deviceScaleFactor\":0,\"mobile\":false}")?
+    }
     let offset = recording.started_wall_ms - std.time.wall_ns() / 1_000_000
     let clock = std.json.encode(relive.recording.clock_script(offset))
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$clock}")?
