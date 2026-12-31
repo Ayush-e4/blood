@@ -66,6 +66,7 @@ python3 examples/cart/server.py
 - Web components with a closed shadow root count as one element: a click inside is repeated in their
   middle, and typing inside is usually lost
 - Server-sent events, file uploads and extra tabs are not recorded
+- Service workers are not installed, so bugs in offline modes and push messages cannot be recorded
 
 ## Contributing
 

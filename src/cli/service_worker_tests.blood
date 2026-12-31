@@ -1,0 +1,18 @@
+/// Pages that install a service worker.
+namespace relive.cli
+
+@tag("chrome") @timeout(ms: 60000)
+test "a page with a service worker looks the same without the server" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        record_bug("search", ["offline.click()"], 600, folder.join("profile")?, file)?
+        let r = relive.recording.load(file)?
+        assert r.errors.is_empty()
+        assert (r.page ?? relive.recording.PageState { lines: [], at_ms: 0, after_step: 0 }).lines.contains("Preparing")
+        let outcome = try_run(["replay", file, "--headless"])?
+        assert outcome.text.contains("The page ended up the same")
+        assert outcome.code == DONE
+    }
+}

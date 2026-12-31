@@ -1,0 +1,29 @@
+/// Keeps pages from installing a service worker, in recordings and in replays.
+namespace relive.recording
+
+/// A service worker downloads files and answers requests out of sight, so a replay could not repeat
+/// that. The page is told that its worker is registered but not installed yet, which happens to
+/// every page on a slow connection.
+pub const NO_SERVICE_WORKER: str = r#"(() => {
+  if (!window.ServiceWorkerContainer) return;
+  const registered = new Map();
+  ServiceWorkerContainer.prototype.register = async (script, options) => {
+    const address = new URL(script, document.baseURI);
+    const scope = new URL(options?.scope ?? "./", options?.scope ? document.baseURI : address).href;
+    if (registered.has(scope)) return registered.get(scope);
+    const registration = Object.assign(new EventTarget(), {
+      scope, installing: null, waiting: null, active: null, onupdatefound: null, updateViaCache: "imports",
+      update: async () => registration,
+      unregister: async () => registered.delete(scope),
+      getNotifications: async () => [],
+      showNotification: async () => { throw new TypeError("No active registration"); },
+      pushManager: {
+        getSubscription: async () => null,
+        permissionState: async () => "denied",
+        subscribe: async () => { throw new DOMException("No active service worker", "AbortError"); },
+      },
+    });
+    registered.set(scope, registration);
+    return registration;
+  };
+})()"#

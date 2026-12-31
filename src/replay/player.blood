@@ -52,10 +52,11 @@ pub fn Player.start(mut b: relive.cdp.Browser, session: str, recording: relive.r
     b.call(session, "Runtime.enable", "{}")?
     b.call(session, "Network.enable", "{}")?
     b.call(session, "Network.setCacheDisabled", "{\"cacheDisabled\":true}")?
-    b.call(session, "Network.setBypassServiceWorker", "{\"bypass\":true}")?
     b.call(session, "Runtime.addBinding", "{\"name\":\"$SOCKET_BINDING\"}")?
     let random = std.json.encode(relive.recording.random_script(recording.seed))
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$random}")?
+    let no_worker = std.json.encode(relive.recording.NO_SERVICE_WORKER)
+    b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$no_worker}")?
     let script = std.json.encode(SOCKET_SCRIPT)
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$script}")?
     b.call(session, "Fetch.enable", "{\"patterns\":[{\"urlPattern\":\"*\"}]}")?
