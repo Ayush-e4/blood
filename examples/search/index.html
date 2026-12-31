@@ -4,7 +4,7 @@
 <style>body{font:16px system-ui;max-width:30rem;margin:3rem auto}button,input{font:inherit;padding:.3rem .7rem}</style>
 <h1>Search</h1>
 <input id="box" placeholder="Search"> <button id="profile">Profile</button>
-<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button> <button id="rename">Rename</button> <button id="report">Report</button> <button id="tour">Tour</button> <button id="refresh">Refresh</button> <button id="greet">Greet</button> <button id="stock">Stock</button> <button id="share">Share</button>
+<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button> <button id="rename">Rename</button> <button id="report">Report</button> <button id="tour">Tour</button> <button id="refresh">Refresh</button> <button id="greet">Greet</button> <button id="stock">Stock</button> <button id="share">Share</button> <button id="rate">Rate</button>
 <p id="out"></p>
 <script>
 const get = async (path) => (await fetch(path)).json();
@@ -57,6 +57,14 @@ greet.onclick = () => {
 share.onclick = () => {
   console.error("Sharing is not ready yet");
   try { user.friends.map(String); } catch (error) { console.error("ERROR", error); }
+};
+// Bug 13: a rating comes back wrong. The form and the address have random marks, like those of Socket.IO.
+rate.onclick = async () => {
+  const body = new FormData();
+  body.append("stars", "5");
+  const mark = Math.random().toString(36).slice(2) + Date.now().toString(36);
+  const reply = await fetch("/api/rate?EIO=4&transport=polling&t=" + mark, { method: "POST", body });
+  throw new Error("Rated " + (await reply.json()).stars + " instead of 5");
 };
 // Bug 8: the tour does not fit next to the side panel that wide windows have.
 tour.onclick = () => {
