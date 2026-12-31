@@ -2,6 +2,10 @@
 namespace relive.cli
 
 priv const DEFAULT_FILE: str = "bug.relive"
+priv const NO_STEPS: str = r#"No clicks or typing were recorded. That is fine if the bug happens when the page opens.
+Otherwise a replay cannot repeat what you did: relive does not see scrolling, dragging, other tabs,
+or parts of the page that come from another site.
+"#
 
 /// Adds `http://` when the user typed just `localhost:3000`.
 pub fn full_url(typed: str) -> str {
@@ -49,10 +53,17 @@ pub fn record(args: Vec<str>) -> u8
         _ => ?,
     }
     recorder.finish()
-    let recording = recorder.recording
-    let replies = [r.status for r in recording.responses if !r.unanswered].len()
-    recording.save(path)?
-    std.sys.Stdio.write_out("Saved ${plain(path)}: ${recording.actions().len()} steps, $replies replies, ${recording.errors.len()} errors\n")?
-    std.sys.Stdio.write_out("Send this file to share the bug. It may include logins and keys used in this session.\n")?
+    recorder.recording.save(path)?
+    std.sys.Stdio.write_out(saved(recorder.recording, path))?
     0
+}
+
+/// What the user is told about a recording that is now in the file `path`.
+priv fn saved(recording: relive.recording.Recording, path: str) -> str {
+    let steps = recording.actions().len()
+    let replies = [r.status for r in recording.responses if !r.unanswered].len()
+    let text = "Saved ${plain(path)}: $steps steps, $replies replies, ${recording.errors.len()} errors\n"
+    if steps == 0 { text.push(NO_STEPS) }
+    text.push("Send this file to share the bug. It may include logins and keys used in this session.\n")
+    text
 }
