@@ -22,7 +22,7 @@ priv const CLOCK_TEMPLATE: str = r#"(() => {
   } });
   format.formatToParts = function (date) { return toParts.call(this, date === undefined ? now() : date); };
   if (!window.Temporal) return;
-  const Now = Temporal.Now, instant = () => Temporal.Instant.fromEpochMilliseconds(now());
+  const { Now, Instant } = Temporal, instant = () => Instant.fromEpochMilliseconds(now());
   const zoned = (zone = Now.timeZoneId()) => instant().toZonedDateTimeISO(zone);
   Object.assign(Now, {
     instant, zonedDateTimeISO: zoned, plainDateTimeISO: (zone) => zoned(zone).toPlainDateTime(),

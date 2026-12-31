@@ -1,0 +1,65 @@
+/// Pages that use the names of the browser for their own things.
+namespace relive.cli
+
+/// The page starts its own script by taking all names that relive's scripts use, as `class Node {}` would.
+priv const FIELDS: str = r#"<input id="who"> <button id="add">Add</button> <select id="day"><option>Fri<option>Sat</select>
+  <div id="memo" contenteditable>Hi</div><p id="out"></p><script>"#
+
+@tag("chrome") @timeout(ms: 60000)
+test "a page that takes the names of the browser is recorded" {
+    provide { std.sys.Host } {
+        let profile = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move profile)
+        let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile.path(), true)?
+        defer browser.close()
+        let session = browser.attach()?
+        let page = "${FIELDS}let ${relive.recording.OWN_NAMES}; add.onclick = () => { out.textContent = 'Added ' + who.value; };</script>"
+        let url = "data:text/html;base64,${std.enc.base64_str(std.bytes.of_str(page), .Standard)}"
+        let r = relive.record.Recorder.start(mut browser, session, url)?
+        settle(mut r, mut browser, 500)?
+        for action in ["who.focus()", "type bo", "press Enter", "click add", "click memo", "type a"] {
+            relive.sample.act(mut browser, session, action)?
+            settle(mut r, mut browser, 200)?
+        }
+        let steps = ["${s.kind} ${s.selector} ${s.value}" for s in r.recording.steps]
+        assert steps == [
+            "input [id=\"who\"] b", "input [id=\"who\"] bo", "change [id=\"who\"] enter", "press [id=\"who\"] Enter",
+            "click [id=\"add\"] ", "click [id=\"memo\"] ", "key [id=\"memo\"] a",
+        ]
+        while r.recording.page is .None {
+            r.look(mut browser)?
+            settle(mut r, mut browser, 20)?
+        }
+    }
+}
+
+priv fn step(kind: str, selector: str, value: str) -> relive.recording.Step {
+    relive.recording.Step { kind: kind.clone(), selector: selector.clone(), value: value.clone(), at_ms: 0 }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a page that takes the names of the browser is replayed" {
+    provide { std.sys.Host } {
+        let r = small_recording()
+        let script = r#"
+          let said = "", live = new WebSocket("/live");
+          live.onopen = () => { said += "open "; };
+          live.onmessage = ({ data }) => { said += data; };
+          day.onchange = () => { said += " " + day.value; };
+          add.onclick = () => { throw who.value + ", " + memo.textContent + ", " + said + ", " + new Date().getFullYear(); };"#
+        let page = "${FIELDS}let ${relive.recording.OWN_NAMES};$script</script>"
+        r.responses[0].body_base64 = std.enc.base64_str(std.bytes.of_str(page), .Standard)
+        r.started_wall_ms = 1_000_000_000_000
+        r.sockets = [relive.recording.Socket { url: "ws://localhost:3000/live", frames: [
+            relive.recording.Frame { sent: false, binary: false, data: "hello", after_step: 0, at_ms: 0 },
+        ] }]
+        let insert = step("insert", "#memo", "!")
+        insert.caret = .Some(relive.recording.Caret { anchor: [0, 2], focus: [0, 2] })
+        r.steps = [step("input", "#who", "Ann"), step("select", "#day", "Sat"), move insert, step("paste", "#memo", " Bo"), step("click", "#add", "")]
+        r.errors = ["Uncaught Ann, Hi! Bo, open hello Sat, 2001"]
+        r.last_error_ms = 1
+        let outcome = outcome_of(r)?
+        assert outcome.text.contains("Same bug again")
+        assert outcome.code == DONE
+    }
+}
