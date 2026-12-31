@@ -55,11 +55,13 @@ pub struct Step {
     /// `click`, `rightclick`, `input`, `change` (the user has finished with a field), `select` or `press` (a
     /// key that does more than write; in older files only `enter`). In rich text editors also `key` (any
     /// key), `insert` (text that came without a key), `paste` and `cut`.
+    /// With Chrome's own buttons: `reload`, `back`, `forward` and `visit` (an address was typed).
     pub kind: str
     /// CSS. ` >>> ` between two selectors means "inside that element's shadow root".
     pub selector: str
     /// For `click`: `event` if only the event may be repeated, because the mouse would change the field.
-    /// For `change`: `enter` if that key finished the field.
+    /// For `change`: `enter` if that key finished the field. For `visit`: the address. For `back` and
+    /// `forward`: how many pages, if more than one.
     pub value: str
     pub at_ms: u64
     /// For `key`. `value` is the name or letter of the key.
@@ -80,6 +82,29 @@ pub struct Step {
     /// For clicks: the keys held meanwhile, added up as in `Key`.
     @std.Json(omit_empty)
     pub modifiers: Option<u64> = .None
+    /// For clicks with the mouse: where in the element. Older files do not say it.
+    @std.Json(omit_empty)
+    pub spot: Option<Spot> = .None
+    /// For clicks on something that only appeared under the mouse, such as an entry of a menu: what the
+    /// mouse was over before, in order.
+    @std.Json(omit_empty)
+    pub hovers: Vec<Hover> = []
+}
+
+@derive(std.Json)
+pub struct Hover {
+    pub selector: str
+    @std.Json(omit_empty)
+    pub spot: Option<Spot> = .None
+    /// How long before the click the mouse got there.
+    pub before_ms: u64
+}
+
+/// A place in an element, as shares of its width and height, counted from the top left.
+@derive(std.Json)
+pub struct Spot {
+    pub x: f64
+    pub y: f64
 }
 
 /// One WebSocket message.
@@ -216,8 +241,9 @@ pub fn Recording.actions(r: Recording) -> Vec<Step> {
             let same = actions[count - 1].kind == "input" && actions[count - 1].selector == step.selector
             if same { actions.truncate(count - 1) }
         } else if count > 0 && step.goes_on(actions[count - 1]) {
+            let hovers = actions[count - 1].hovers.clone()
             actions.truncate(count - 1)
-            actions.push(Step { kind: "clicks", ..step.clone() })
+            actions.push(Step { kind: "clicks", hovers, ..step.clone() })
             continue
         }
         actions.push(step.clone())

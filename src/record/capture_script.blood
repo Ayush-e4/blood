@@ -7,11 +7,15 @@ pub const BINDING: str = "__relive_step"
 /// A selector is normal CSS, or several joined by ` >>> `, which means "inside that element's open
 /// shadow root", or inside that frame. Closed shadow roots cannot be seen from here, so their
 /// component is named instead. Each frame runs the script itself.
-pub const CAPTURE_SCRIPT: str = r#"(() => {
+priv const CAPTURE_SCRIPT: str = r#"(() => {
   // Frames of other sites have no `frameElement`. The page cannot reach into them, so nor can a replay.
   for (let at = window; at !== window.top; at = at.parent) if (!at.frameElement) return;
   const heard = [];
   const on = (kind, react) => { heard.push([kind, react]); addEventListener(kind, react, true); };
+  // Chrome's own buttons go back and forward too, not only the page.
+  window.navigation?.addEventListener("navigate", ({ navigationType, userInitiated }) => {
+    if (navigationType === "traverse") send("traverse", "", userInitiated ? "user" : "page");
+  });
   // Some editors write a new document into their frame, which removes all listeners.
   new MutationObserver(() => { for (const [kind, react] of heard) addEventListener(kind, react, true); })
     .observe(document, { childList: true });
@@ -87,6 +91,12 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
   const heldIn = ({ altKey, ctrlKey, metaKey, shiftKey }) => altKey * 1 + ctrlKey * 2 + metaKey * 4 + shiftKey * 8;
   // What makes a click special: the keys held, and which one it was of several quick ones.
   const extras = (event, count) => ({ count: count > 1 ? count : undefined, modifiers: heldIn(event) || undefined });
+  // Where in the element the mouse was, as shares of its size, because it may have another size in a replay.
+  const spotIn = (el, { clientX, clientY }) => {
+    const box = el.getBoundingClientRect(), share = (part, all) => Math.round(part / all * 1e6) / 1e6;
+    return box.width && box.height ? { x: share(clientX - box.x, box.width), y: share(clientY - box.y, box.height) } : undefined;
+  };
+  const hoversFor = HOVERS(on, hitBy, isElement, clickable, spotIn, selectorOf);
   // Some menus open while the button goes down and then cover the page, so that the click hits
   // something else. If the pointer has moved, the user may have changed their mind.
   let pressed = null, byKey = false, entering = null, label = null;
@@ -95,7 +105,10 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     byKey = false; entering = label = null;
     if (!isElement(hit)) return void (pressed = null);
     const el = clickable(hit);
-    pressed = { el, selector: selectorOf(el), x: event.clientX, y: event.clientY, editor: isRich(hit) ? editorOf(hit) : null };
+    pressed = {
+      el, selector: selectorOf(el), x: event.clientX, y: event.clientY, editor: isRich(hit) ? editorOf(hit) : null,
+      way: { spot: spotIn(el, event), hovers: hoversFor(el) },
+    };
   });
   // Chrome counts clicks that come quickly after each other in the same place.
   on("mousedown", (event) => { if (pressed) pressed.count = event.detail; });
@@ -103,13 +116,15 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 10;
   on("pointerup", (event) => {
     // No click follows when the element is gone.
-    if (event.button === 0 && isPressed(event) && !pressed.el.isConnected) send("click", pressed.selector, "", extras(event, pressed.count));
+    if (event.button === 0 && isPressed(event) && !pressed.el.isConnected) {
+      send("click", pressed.selector, "", { ...extras(event, pressed.count), ...pressed.way });
+    }
   });
   on("contextmenu", (event) => {
     const hit = hitBy(event);
     if (!event.isTrusted || !isElement(hit)) return;
     const more = { ...extras(event), caret: isRich(hit) ? caretOf(editorOf(hit)) : undefined };
-    if (isPressed(event)) send("rightclick", pressed.selector, "", more);
+    if (isPressed(event)) send("rightclick", pressed.selector, "", { ...more, ...pressed.way });
     else report("rightclick", clickable(hit), "", more);
   });
   let field = null, fieldAt = -1e9;
@@ -125,8 +140,9 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     // The button that went down in an editor chose a place or some text there, wherever it came up.
     const editor = event.detail > 0 && pressed?.editor?.isConnected ? pressed.editor : null;
     const caret = editor ? caretOf(editor) : undefined, more = { ...extras(event, event.detail), caret };
-    if (event.detail > 0 && isPressed(event)) send("click", pressed.selector, "", more);
-    else report("click", caret && !editor.contains(hit) ? editor : clickable(hit), "", more);
+    if (event.detail > 0 && isPressed(event)) return send("click", pressed.selector, "", { ...more, ...pressed.way });
+    const el = caret && !editor.contains(hit) ? editor : clickable(hit);
+    report("click", el, "", { ...more, spot: event.detail > 0 ? spotIn(el, event) : undefined });
   });
   // Once the user has left a field, or pressed Enter in it. Shadow roots keep this event to themselves,
   // so it is heard on the field.
