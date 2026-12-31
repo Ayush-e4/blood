@@ -58,9 +58,6 @@ priv fn read_body(answer: relive.cdp.Message) -> str fails { std.json.Bad } {
 pub fn Recorder.note_reply(mut r: Recorder, mut b: relive.cdp.Browser, params: str)
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     let response = read_reply(params)?
-    if response.failed && r.recording.responses.is_empty() && r.arriving.is_empty() {
-        fail relive.cdp.Error { message: "could not open ${r.recording.start_url}; is your app running?" }
-    }
     let event = std.json.Cursor.new(std.bytes.of_str(params))
     let reply = Arriving {
         asked: 0, id: event.field("requestId")?.as_str()?, network_id: event.str_or("networkId", "")?, response,

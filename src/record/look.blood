@@ -25,7 +25,7 @@ pub fn Recorder.look(mut r: Recorder, mut b: relive.cdp.Browser)
     let wait = if r.look_id > 0 { LOOK_LIMIT } else { LOOK_EVERY }
     if std.sys.Clock.now() - r.looked_at < wait { return }
     r.looked_at = std.sys.Clock.now()
-    let script = std.json.encode(relive.recording.PAGE_STATE)
+    let script = std.json.encode(relive.recording.own(relive.recording.PAGE_STATE))
     r.look_id = b.ask(r.session, "Runtime.evaluate", "{\"returnByValue\":true,\"expression\":$script}")?
 }
 

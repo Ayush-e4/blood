@@ -46,6 +46,17 @@ priv fn is_letter(name: str) -> bool { name != "" && std.text.decode_char(name, 
 /// Whether this is a click, with any mouse button.
 pub fn Step.is_click(s: Step) -> bool { s.kind == "click" || s.kind == "rightclick" }
 
+/// Whether the user did this with Chrome's own buttons or address bar.
+pub fn Step.is_navigation(s: Step) -> bool {
+    match s.kind {
+        "reload" | "back" | "forward" | "visit" => true,
+        _ => false,
+    }
+}
+
+/// How many pages to go back or forward.
+pub fn Step.pages(s: Step) -> u64 { std.num.max(std.text.parse_u64(s.value) ?? 1, 1) }
+
 /// Which one it is of several quick clicks.
 pub fn Step.nth(s: Step) -> u64 { s.count ?? 1 }
 

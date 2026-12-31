@@ -20,6 +20,9 @@ pub struct Recorder {
     /// When the page was last asked what it shows, and the question's id until it is answered.
     priv looked_at: u64
     priv look_id: u64
+    priv navigation: Navigation
+    /// The id of the question that Chrome answers once the app is open.
+    priv opening_id: u64
 }
 
 /// Opens `url` in the attached tab and starts watching it.
@@ -34,11 +37,11 @@ pub fn Recorder.start(mut b: relive.cdp.Browser, session: str, url: str) -> Reco
     recording.seed = std.sys.Clock.now() % MAX_SEED + 1
     recording.exact_fields = true
     recording.random_by_place = true
-    let random = std.json.encode(relive.recording.random_script(recording.seed, true))
+    let random = std.json.encode(relive.recording.own(relive.recording.random_script(recording.seed, true)))
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$random}")?
-    let no_worker = std.json.encode(relive.recording.NO_SERVICE_WORKER)
+    let no_worker = std.json.encode(relive.recording.own(relive.recording.NO_SERVICE_WORKER))
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$no_worker}")?
-    let script = std.json.encode(CAPTURE_SCRIPT)
+    let script = std.json.encode(relive.recording.own(CAPTURE_SCRIPT))
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$script}")?
     let patterns = "{\"patterns\":[{\"urlPattern\":\"*\",\"requestStage\":\"Response\"}]}"
     b.call(session, "Fetch.enable", patterns)?
@@ -53,10 +56,11 @@ pub fn Recorder.start(mut b: relive.cdp.Browser, session: str, url: str) -> Reco
     if pixels.next_elem()? is .Some(height) { recording.height = height.as_u64()? }
     recording.started_wall_ms = std.time.wall_ns() / 1_000_000
     let started = std.sys.Clock.now()
-    b.send(session, "Page.navigate", "{\"url\":${std.json.encode(url)}}")?
+    let opening_id = b.ask(session, "Page.navigate", "{\"url\":${std.json.encode(url)}}")?
     Recorder {
         recording, session: session.clone(), started,
-        socket_ids: [], open: [], cookies: [], arriving: [], looked_at: 0, look_id: 0,
+        socket_ids: [], open: [], cookies: [], arriving: [], looked_at: 0, look_id: 0, opening_id,
+        navigation: Navigation.new(),
     }
 }
 
@@ -80,7 +84,10 @@ priv fn read_step(params: str) -> relive.recording.Step fails { std.json.Bad } {
 pub fn Recorder.handle(mut r: Recorder, mut b: relive.cdp.Browser, event: relive.cdp.Message) -> bool
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     if event.id > 0 {
-        if event.id == r.look_id { r.note_look(event)? } else { r.note_body(mut b, event)? }
+        if event.id == r.opening_id { r.note_opened(event)? }
+        else if event.id == r.look_id { r.note_look(event)? }
+        else if event.id == r.navigation.place_id { r.note_place(mut b, event)? }
+        else { r.note_body(mut b, event)? }
         return true
     }
     match event.method {
@@ -90,15 +97,22 @@ pub fn Recorder.handle(mut r: Recorder, mut b: relive.cdp.Browser, event: relive
         "Network.requestWillBeSent" | "Network.loadingFinished" | "Network.loadingFailed" => {
             note_request(mut r.recording, mut r.open, event.method, event.body, r.now_ms())?
             if event.method == "Network.loadingFailed" { forget_cancelled(mut r.arriving, event.body)? }
+            if event.method == "Network.requestWillBeSent" { r.note_leaving(event.method, event.body)? }
         }
         "Network.responseReceivedExtraInfo" => {
             note_cookies(mut r.recording, mut r.cookies, r.open, event.body)?
         }
         "Runtime.bindingCalled" => {
             let step = read_step(event.body)?
+            if step.kind == "traverse" {
+                r.note_traversal(step.value)
+                return true
+            }
             step.at_ms = r.now_ms()
             r.recording.add_step(move step)
         }
+        "Page.frameRequestedNavigation" | "Page.frameStartedNavigating" => r.note_leaving(event.method, event.body)?,
+        "Page.frameNavigated" | "Page.navigatedWithinDocument" => r.note_arrival(mut b, event.body)?,
         "Network.webSocketCreated" | "Network.webSocketFrameReceived" | "Network.webSocketFrameSent" => {
             note_socket(mut r.recording, mut r.socket_ids, event.method, event.body, r.now_ms())?
         }

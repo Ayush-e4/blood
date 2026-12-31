@@ -12,6 +12,10 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
   for (let at = window; at !== window.top; at = at.parent) if (!at.frameElement) return;
   const heard = [];
   const on = (kind, react) => { heard.push([kind, react]); addEventListener(kind, react, true); };
+  // Chrome's own buttons go back and forward too, not only the page.
+  window.navigation?.addEventListener("navigate", ({ navigationType, userInitiated }) => {
+    if (navigationType === "traverse") send("traverse", "", userInitiated ? "user" : "page");
+  });
   // Some editors write a new document into their frame, which removes all listeners.
   new MutationObserver(() => { for (const [kind, react] of heard) addEventListener(kind, react, true); })
     .observe(document, { childList: true });

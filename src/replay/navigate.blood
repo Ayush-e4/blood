@@ -1,0 +1,56 @@
+/// Repeats what the user did with Chrome's own buttons and address bar.
+namespace relive.replay
+
+/// Whether a step may open this address. A recording may come from anyone.
+pub fn may_visit(url: str) -> bool { url.starts_with("http://") || url.starts_with("https://") }
+
+/// Reloads the page, goes back or forward, or opens an address.
+priv fn navigate(mut p: Player, mut b: relive.cdp.Browser, step: relive.recording.Step)
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    match step.kind {
+        "reload" => { let _ = b.send(p.session, "Page.reload", "{}")? }
+        "visit" => {
+            if !may_visit(step.value) {
+                fail relive.cdp.Error { message: "this file opens an address that is not a web page" }
+            }
+            let _ = b.send(p.session, "Page.navigate", "{\"url\":${std.json.encode(step.value)}}")?
+        }
+        _ => {
+            let entry = place_in_history(mut p, mut b, step)?
+            let _ = b.send(p.session, "Page.navigateToHistoryEntry", "{\"entryId\":$entry}")?
+        }
+    }
+}
+
+/// Chrome's id for the page that is as many places back or forward as the step says.
+priv fn place_in_history(mut p: Player, mut b: relive.cdp.Browser, step: relive.recording.Step) -> u64
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    let count = step.pages()
+    let answer = p.ask(mut b, "Page.getNavigationHistory", "{}")?
+    if answer is .None {
+        // Chrome does not answer while one page takes the place of another.
+        p.run(mut b, QUIET)?
+        answer = p.ask(mut b, "Page.getNavigationHistory", "{}")?
+    }
+    if answer is .Some(reply) {
+        let history = std.json.Cursor.new(std.bytes.of_str(reply))
+        let now = history.u64_or("currentIndex", 0)?
+        if step.kind == "forward" || count <= now {
+            let wanted = if step.kind == "forward" { now + count } else { now - count }
+            let entries = history.field("entries")?
+            let i: u64 = 0
+            while entries.next_elem()? is .Some(entry) {
+                if i == wanted { return entry.u64_or("id", 0)? }
+                i += 1
+            }
+        }
+    }
+    fail relive.cdp.Error { message: "could not go ${step.kind}, because there is no such page" }
+}
+
+/// Waits until the page is there, so that the next step does not happen on the old one.
+priv fn arrive(mut p: Player, mut b: relive.cdp.Browser, arrivals: u64)
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    let deadline = std.sys.Clock.now() + CATCH_UP
+    while p.arrivals == arrivals && std.sys.Clock.now() < deadline { p.run(mut b, MILLI)? }
+}
