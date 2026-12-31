@@ -19,16 +19,16 @@ priv fn report(recording: relive.recording.Recording, player: relive.replay.Play
     match relive.replay.judge(recording, player.errors, player.page) {
         .SameBug(error) => {
             std.sys.Stdio.write_out("Same bug again: $error\n")?
-            0
+            DONE
         }
         .NotSeen(error) => {
             std.sys.Stdio.write_out("This error did not happen again: $error\n")?
             for other in player.errors { std.sys.Stdio.write_out("This happened instead: $other\n")? }
-            1
+            DIFFERENT
         }
         .SamePage => {
             std.sys.Stdio.write_out("The page ended up the same. The recording has no script errors.\n")?
-            0
+            DONE
         }
         .OtherPage(change) => {
             std.sys.Stdio.write_out("The page ended up different.\n")?
@@ -37,11 +37,11 @@ priv fn report(recording: relive.recording.Recording, player: relive.replay.Play
             if change.gone.is_empty() && change.new.is_empty() {
                 std.sys.Stdio.write_out("  The same lines, in another order.\n")?
             }
-            1
+            DIFFERENT
         }
         .NothingToCompare => {
             std.sys.Stdio.write_out("Replayed ${recording.actions().len()} steps. The recording has nothing to compare.\n")?
-            0
+            NOTHING_TO_COMPARE
         }
     }
 }

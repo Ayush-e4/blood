@@ -1,0 +1,29 @@
+/// What the exit code of a command means. Scripts rely on these, so they must not change.
+namespace relive.cli
+
+/// It worked. For `replay`: the bug happened again.
+pub const DONE: u8 = 0
+/// The replay ended differently from the recording.
+pub const DIFFERENT: u8 = 1
+/// The command line was wrong.
+pub const USAGE_ERROR: u8 = 2
+/// The recording has nothing to compare, so the replay proves nothing.
+pub const NOTHING_TO_COMPARE: u8 = 3
+/// relive could not finish, for example because Chrome or an element was not found.
+pub const FAILED: u8 = 4
+
+/// Runs the command in `args`, prints what went wrong if it fails, and returns the exit code.
+pub fn start(args: Vec<str>) -> u8
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    try { run(args)? } catch {
+        relive.cdp.Error { message, .. } => explain(message),
+        relive.recording.Unreadable { message } => explain(message),
+        std.json.Bad { .. } => explain("Chrome sent an unexpected message"),
+        std.sys.IoError { .. } => explain("could not write the file or the output"),
+    }
+}
+
+priv fn explain(message: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("relive: $message")
+    FAILED
+}

@@ -13,7 +13,7 @@ pub fn record(args: Vec<str>) -> u8
     fails { relive.cdp.Error, std.json.Bad, std.sys.IoError } {
     let .Some(typed) = args.get_cloned(1) else {
         std.sys.Stdio.eprintln("relive: which page? For example: relive record localhost:3000")
-        return 2
+        return USAGE_ERROR
     }
     let path = args.get_cloned(2) ?? DEFAULT_FILE
     let chrome = relive.cdp.find_chrome()?

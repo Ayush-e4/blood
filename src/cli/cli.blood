@@ -15,6 +15,13 @@ usage:
   relive --version            print the version
   relive --help               print this help
 
+exit codes:
+  0  done; for replay, the bug happened again
+  1  the replay ended differently
+  2  wrong command line
+  3  the recording has nothing to compare
+  4  relive could not finish
+
 """
 
 /// Runs the command in `args` and returns the process exit code.
@@ -40,7 +47,7 @@ pub fn run(args: Vec<str>) -> u8
         }
         _ => {
             std.sys.Stdio.eprintln("relive: unknown command '$command' (try --help)")
-            2
+            USAGE_ERROR
         }
     }
 }

@@ -227,6 +227,6 @@ test "compares the final page when there was no error" {
         let other = try_run(["replay", file, "--headless"])?
         assert other.text.contains("The page ended up different")
         assert other.text.contains("Total: 12.00") && other.text.contains("Total: 13.00")
-        assert other.code == 1
+        assert other.code == DIFFERENT
     }
 }
