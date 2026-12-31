@@ -40,8 +40,8 @@ test "a click waits until its target holds still" {
 test "an answer waits for its question, also after a quiet moment" {
     provide { std.sys.Host } {
         let r = small_recording()
-        // The page asks 60 ms later than it did when recorded.
-        let page = "<h1>Waiting</h1><script>let asked = false; const live = new WebSocket('ws://localhost:3000/live'); live.onopen = () => setTimeout(() => { asked = true; live.send('?'); }, 1060); live.onmessage = () => { document.querySelector('h1').textContent = asked ? 'Answered' : 'Too early'; };</script>"
+        // The page asks 40 ms later than it did when recorded, however long it took to load.
+        let page = "<h1>Waiting</h1><script>let asked = false; const live = new WebSocket('ws://localhost:3000/live'); live.onopen = () => setTimeout(() => { asked = true; live.send('?'); }, 1040 - performance.now()); live.onmessage = () => { document.querySelector('h1').textContent = asked ? 'Answered' : 'Too early'; };</script>"
         r.responses[0].body_base64 = std.enc.base64_str(std.bytes.of_str(page), .Standard)
         let frame = relive.recording.Frame { sent: true, binary: false, data: "?", after_step: 0, at_ms: 1000 }
         let answer = relive.recording.Frame { sent: false, data: "!", at_ms: 1001, ..frame.clone() }
