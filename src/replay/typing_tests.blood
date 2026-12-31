@@ -26,7 +26,7 @@ priv const EDITOR: str = r#"document.body.innerHTML = "<div id=host></div>";
 
 priv fn ask_page(mut b: relive.cdp.Browser, session: str, script: str) -> str
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
-    let reply = b.call(session, "Runtime.evaluate", "{\"expression\":${std.json.encode("JSON.stringify($script)")}}")?
+    let reply = b.call(session, "Runtime.evaluate", "{\"awaitPromise\":true,\"expression\":${std.json.encode("(async () => JSON.stringify(await $script))()")}}")?
     std.json.Cursor.new(std.bytes.of_str(reply)).field("result")?.str_or("value", "null")?
 }
 
@@ -34,7 +34,7 @@ priv fn ask_page(mut b: relive.cdp.Browser, session: str, script: str) -> str
 priv fn selected(mut b: relive.cdp.Browser, session: str, selector: str, move caret: relive.recording.Caret) -> str
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     let step = relive.recording.Step { kind: "click", selector: selector.clone(), value: "", at_ms: 1, caret: .Some(caret) }
-    let at = std.json.Cursor.new(std.bytes.of_str(ask_page(mut b, session, ready(step))?))
+    let at = std.json.Cursor.new(std.bytes.of_str(ask_page(mut b, session, ready(step, true))?))
     let place = "\"x\":${at.f64_or("x", 0.0)?},\"y\":${at.f64_or("y", 0.0)?}"
     for kind in ["mousePressed", "mouseReleased"] {
         b.call(session, "Input.dispatchMouseEvent", "{\"type\":\"$kind\",$place,\"button\":\"left\",\"clickCount\":1}")?
