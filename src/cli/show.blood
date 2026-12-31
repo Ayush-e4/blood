@@ -19,6 +19,9 @@ priv fn describe(step: relive.recording.Step) -> str {
             "choose ${if chosen.is_empty() { "nothing" } else { std.text.join(chosen, ", ") }} in ${step.selector}"
         }
         "press" => "press ${step.value} in ${step.selector}",
+        "reload" => "reload the page",
+        "back" | "forward" => if step.pages() > 1 { "go ${step.kind} ${step.pages()} pages" } else { "go ${step.kind}" },
+        "visit" => "open ${step.value}",
         "enter" => "press Enter in ${step.selector}",
         other => "$other ${step.selector}",
     }

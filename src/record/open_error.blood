@@ -1,0 +1,32 @@
+/// Tells the user why the app did not open, and what to do.
+namespace relive.record
+
+/// `reason` is Chrome's answer to the first `Page.navigate`, such as `net::ERR_CONNECTION_REFUSED`.
+priv fn open_error(url: str, reason: str) -> str {
+    let advice = match reason {
+        "net::ERR_CONNECTION_REFUSED" => "nothing answers there; is your app running, and is the port right?",
+        "net::ERR_NAME_NOT_RESOLVED" => "no computer has this name; is it spelled right?",
+        "net::ERR_SSL_PROTOCOL_ERROR" => "the app does not seem to use https; try the address with http://",
+        "net::ERR_EMPTY_RESPONSE" | "net::ERR_SOCKET_NOT_CONNECTED" | "net::ERR_CONNECTION_RESET" => if url.starts_with("http://") {
+            "the app hung up; if it uses https, start the address with https://"
+        } else { "the app hung up without a reply" },
+        "net::ERR_UNSAFE_PORT" => "Chrome never opens this port; run your app on another one",
+        // Of an address with an unknown beginning, Chrome only says that it stopped.
+        "net::ERR_ABORTED" | "Cannot navigate to invalid URL" => "this is not a web address; an example is localhost:3000",
+        _ => if reason.starts_with("net::ERR_CERT_") {
+            "Chrome does not trust the app's certificate, which is usual for one you made yourself. Run the app without https, or give it a certificate that this computer trusts, for example with mkcert"
+        } else { "is your app running, and is the address right?" },
+    }
+    "could not open $url: $advice ($reason)"
+}
+
+/// Takes Chrome's answer to the first `Page.navigate`. Fails if there is no page to record.
+pub fn Recorder.note_opened(r: Recorder, answer: relive.cdp.Message) fails { relive.cdp.Error, std.json.Bad } {
+    let reason = answer.error.clone()
+    if reason.is_empty() { reason = std.json.Cursor.new(std.bytes.of_str(answer.body)).str_or("errorText", "")? }
+    // An error without any text may be the bug. A page can also be stopped by a reload or a download.
+    if reason.is_empty() || reason == "net::ERR_HTTP_RESPONSE_CODE_FAILURE" { return }
+    let asked = !r.open.is_empty() || !r.arriving.is_empty() || !r.recording.responses.is_empty()
+    if reason == "net::ERR_ABORTED" && asked { return }
+    fail relive.cdp.Error { message: open_error(r.recording.start_url, reason) }
+}

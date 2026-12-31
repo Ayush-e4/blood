@@ -1,0 +1,44 @@
+/// Checks what the user is told when there is no page to record.
+namespace relive.record
+
+/// The error when recording `url`, or nothing if the page opened within a few seconds.
+priv fn error_at(url: str) -> str
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
+    fails { relive.cdp.Error, std.json.Bad, std.sys.IoError } {
+    let profile = std.r#test.TempDir.with_prefix("relive")?
+    defer std.r#test.TempDir.close_quiet(move profile)
+    let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile.path(), true)?
+    defer browser.close()
+    let session = browser.attach()?
+    let recorder = Recorder.start(mut browser, session, url)?
+    try { settle(mut recorder, mut browser, 3000)?; "" } catch {
+        relive.cdp.Error { message, .. } => message,
+        _ => ?,
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "says why the app did not open" {
+    provide { std.sys.Host } {
+        let closed = relive.sample.Sample.open("cart")?
+        let url = closed.url()
+        closed.close()
+        assert error_at(url)?.contains("is your app running, and is the port right?")
+        assert error_at("http://127.0.0.1:9/")?.contains("Chrome never opens this port")
+        assert error_at("http://localhost:99999/")?.contains("this is not a web address")
+        assert error_at("htp://localhost:3000/")?.contains("this is not a web address")
+        let shop = relive.sample.Sample.open("cart")?
+        defer shop.close()
+        assert error_at(shop.url())? == ""
+        assert error_at(shop.url().replace("http:", "https:"))?.contains("try the address with http://")
+    }
+}
+
+test "every reason comes with advice" {
+    let url = "http://localhost:3000/"
+    assert open_error(url, "net::ERR_CERT_AUTHORITY_INVALID").contains("Chrome does not trust the app's certificate")
+    assert open_error(url, "net::ERR_CERT_DATE_INVALID").contains("mkcert")
+    assert open_error(url, "net::ERR_NAME_NOT_RESOLVED").contains("is it spelled right?")
+    assert open_error(url, "net::ERR_EMPTY_RESPONSE").contains("start the address with https://")
+    assert open_error(url, "net::ERR_FAILED") == "could not open $url: is your app running, and is the address right? (net::ERR_FAILED)"
+}

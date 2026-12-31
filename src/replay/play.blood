@@ -52,7 +52,7 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
     let quick = step.nth() > 1
     if hover(mut p, mut b, step)? { p.hovering = true }
     wait_for_turn(mut p, mut b, if quick && step.at_ms > HEAD_START_MS { step.at_ms - HEAD_START_MS } else { step.at_ms })?
-    if step.is_click() || step.kind == "enter" || step.is_command() {
+    if step.is_click() || step.kind == "enter" || step.is_command() || step.is_navigation() {
         evaluate(mut p, mut b, idle(if quick { HEAD_START_MS / 2 } else { 500 }))?
     }
     if p.typing_in != "" && (step.kind != "input" || step.selector != p.typing_in) {
@@ -60,7 +60,7 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
         p.typing_in = ""
     }
     let point = Point { x: 0.0, y: 0.0 }
-    if step.kind != "change" {
+    if step.kind != "change" && !step.is_navigation() {
         let .Some(found) = find(mut p, mut b, step, FIND_LIMIT, p.hovering)? else {
             fail relive.cdp.Error { message: "could not find ${step.selector} on the page" }
         }
@@ -71,6 +71,7 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
     while p.now_ms() < step.at_ms { p.run(mut b, MILLI)? }
     p.lag_ms += p.now_ms() - step.at_ms
     p.errors_before = p.errors.len()
+    let arrivals = p.arrivals
     match step.kind {
         "click" if step.value == "event" => { evaluate(mut p, mut b, "$target.click()")? }
         "click" | "rightclick" => click(p.session, mut b, point, step)?,
@@ -81,8 +82,10 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
             press_enter(p, mut b)?
         }
         "press" | "key" | "insert" | "paste" | "cut" => type_keys(mut p, mut b, step)?,
+        "reload" | "back" | "forward" | "visit" => navigate(mut p, mut b, step)?,
         other => fail relive.cdp.Error { message: "this file has an unknown step '$other'" },
     }
     p.run(mut b, REACT)?
     p.sockets.step += 1
+    if step.is_navigation() { arrive(mut p, mut b, arrivals)? }
 }

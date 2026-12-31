@@ -1,0 +1,22 @@
+namespace relive.record
+
+/// The steps after going back or forward `presses` times, from one place in the history to another.
+priv fn traversed(presses: u64, before: u64, now: u64) -> str {
+    let r = relive.recording.Recording.new("http://localhost/")
+    r.steps.push(relive.recording.Step { kind: "reload", selector: "", value: "", at_ms: 1 })
+    let steps: Vec<u64> = []
+    for i in 0..presses {
+        steps.push(i + 1)
+        r.steps.push(relive.recording.Step { kind: "back", selector: "", value: "", at_ms: 1 })
+    }
+    note_direction(mut r, steps, before, now)
+    std.text.join(["${s.kind} ${s.pages()}" for s in r.steps], ", ")
+}
+
+test "tells how far the user went back or forward" {
+    assert traversed(1, 3, 2) == "reload 1, back 1"
+    assert traversed(1, 2, 5) == "reload 1, forward 3"
+    // Quick presses lead to one page.
+    assert traversed(2, 3, 1) == "reload 1, back 1, back 1"
+    assert traversed(2, 1, 4) == "reload 1, forward 1, forward 2"
+}

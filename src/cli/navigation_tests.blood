@@ -1,0 +1,102 @@
+/// Chrome's own buttons: reload, back, forward and the address bar.
+namespace relive.cli
+
+/// Records a bug in the orders sample and replays it. Returns the steps and what the replay said. The
+/// error lists all pages that were loaded or shown.
+priv fn orders_bug(actions: Vec<str>) -> (str, str)
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
+    fails { relive.cdp.Error, relive.recording.Unreadable, std.Malformed, std.json.Bad, std.sys.IoError } {
+    let folder = std.r#test.TempDir.with_prefix("relive")?
+    defer std.r#test.TempDir.close_quiet(move folder)
+    let file = folder.join("bug.relive")?
+    record_bug("orders", actions, 300, folder.join("profile")?, file)?
+    let steps = summary(relive.recording.load(file)?)
+    (steps, try_run(["replay", file, "--headless"])?.text)
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a reload is a step, but not one that the page does itself" {
+    provide { std.sys.Host } {
+        let (steps, text) = orders_bug(["click only", "press F5", "reload", "click again", "click only", "reload", "click labels"])?
+        assert steps.contains("3. reload the page\n  4. click [id=\"again\"]\n  5. click [id=\"only\"]\n  6. reload the page\n  7.")
+        assert text == "Same bug again: Error: Cannot print Filter: all load / filter / load / load / filter / load /\n"
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "back and forward between pages are steps, but not when the page does it" {
+    provide { std.sys.Host } {
+        let (steps, text) = orders_bug([
+            "click only", "click order", "go -1", "go 1", "click undo", "click order", "reload", "go -1", "click labels",
+        ])?
+        assert steps.contains("3. go back\n  4. go forward\n  5. click [id=\"undo\"]\n  6. click [id=\"order\"]\n  7. reload the page\n  8. go back\n  9.")
+        // The page comes back from memory, with its filter.
+        assert text == "Same bug again: Error: Cannot print Filter: open load / filter / load /order return / return /order return / load /order load /order return /\n"
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "back and forward inside one page are steps too" {
+    provide { std.sys.Host } {
+        let (steps, text) = orders_bug(["click tab", "click tab", "go -1", "click undo", "go 2", "go -1", "click labels"])?
+        assert steps.contains("3. go back\n  4. click [id=\"undo\"]\n  5. go forward 2 pages\n  6. go back\n  7.")
+        assert text == "Same bug again: Error: Cannot print Filter: all load / tab /tab tab /tab show /tab show / show /tab show /tab\n"
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "back and forward between two sites are steps" {
+    provide { std.sys.Host } {
+        let (steps, text) = orders_bug(["click partner", "go -1", "go 1", "click partner", "go -1", "go -1", "click labels"])?
+        assert steps.contains("2. go back\n  3. go forward\n  4. click [id=\"partner\"]\n  5. go back\n  6. go back\n  7.")
+        // Chrome may keep the notes of each copy of the page apart.
+        assert text.contains("Same bug again: Error: Cannot print Filter: all load / return /")
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "an address that the user types is a step" {
+    provide { std.sys.Host } {
+        let (steps, text) = orders_bug(["open /order", "open /order#paid", "click only", "click labels"])?
+        assert steps.contains("/order\n  2. open http://127.0.0.1:")
+        assert steps.contains("/order#paid\n  3. click [id=\"only\"]")
+        assert text == "Same bug again: Error: Cannot print Filter: open load / load /order show /order#paid filter /order#paid\n"
+    }
+}
+
+test "a file cannot open anything but web pages" {
+    assert relive.replay.may_visit("http://localhost:3000/") && relive.replay.may_visit("https://localhost/")
+    assert !relive.replay.may_visit("file:///home/") && !relive.replay.may_visit("chrome://settings")
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "going back inside a frame is a step" {
+    provide { std.sys.Host } {
+        let (steps, text) = orders_bug([
+            "click compare", "click part.contentDocument.getElementById('order')", "go -1", "click labels",
+        ])?
+        assert steps.contains("3. go back\n  4.")
+        assert text == "Same bug again: Error: Cannot print Filter: all load / load /part load /order load /part\n"
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a page that asks before it is left is reloaded" {
+    provide { std.sys.Host } {
+        let (steps, text) = orders_bug(["click only", "click edit", "reload", "click labels"])?
+        assert steps.contains("3. reload the page\n  4.")
+        assert text == "Same bug again: Error: Cannot print Filter: all load / filter / load /\n"
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "replies and random numbers stay right after a reload and after going back" {
+    provide { std.sys.Host } {
+        let (_, text) = orders_bug([
+            "click count", "click order", "click count", "go -1", "click count", "reload", "click count", "click labels",
+        ])?
+        // The message has the random numbers too, and only counts as the same if they are.
+        assert text.starts_with("Same bug again: Error: Cannot print Filter: all load / count 1 (")
+        for i in 1..5 { assert text.contains(" count $i (") }
+    }
+}
