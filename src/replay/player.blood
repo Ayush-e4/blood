@@ -84,6 +84,9 @@ priv fn Player.now_ms(p: Player) -> u64 needs { std.sys.Clock } {
     (std.sys.Clock.now() - p.started) / MILLI - p.lag_ms
 }
 
+/// What the pop-ups said, in order.
+pub fn Player.popups(p: Player) -> Vec<str> { p.dialogs.seen.clone() }
+
 /// Requests that the recording had no reply for.
 pub fn Player.missing(p: Player) -> Vec<str> { p.answers.missing.clone() }
 
@@ -241,7 +244,8 @@ pub fn Player.look(mut p: Player, mut b: relive.cdp.Browser)
 /// Runs until everything recorded has happened, or is clearly not going to.
 pub fn Player.finish(mut p: Player, mut b: relive.cdp.Browser, recording: relive.recording.Recording)
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
-    let settled = if recording.page is .Some(_) { recording.settled_ms() } else { recording.last_error_ms }
+    let only_errors = recording.page is .None && recording.popups().is_empty()
+    let settled = if only_errors { recording.last_error_ms } else { recording.settled_ms() }
     let end = std.num.max(p.now_ms(), settled) + GRACE_MS
     while p.now_ms() < end {
         if recording.page is .Some(_) {
@@ -252,7 +256,7 @@ pub fn Player.finish(mut p: Player, mut b: relive.cdp.Browser, recording: relive
             }
             p.look(mut b)?
         }
-        match judge(recording, p.errors, p.page) {
+        match judge(recording, p.errors, p.dialogs.seen, p.page) {
             .SameBug(_) | .SamePage => return,
             _ => p.run(mut b, 5 * TICK)?,
         }

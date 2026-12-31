@@ -9,26 +9,26 @@ priv fn recorded(errors: Vec<str>, lines: Vec<str>) -> relive.recording.Recordin
 
 test "without a page, only the errors decide" {
     let r = relive.recording.Recording.new("http://localhost/")
-    assert judge(r, ["x"], []) is .NothingToCompare
+    assert judge(r, ["x"], [], []) is .NothingToCompare
     r.errors = ["a"]
-    assert judge(r, [], []) is .NotSeen(_)
-    assert judge(r, ["b", "a"], ["anything"]) is .SameBug(_)
+    assert judge(r, [], [], []) is .NotSeen(_)
+    assert judge(r, ["b", "a"], [], ["anything"]) is .SameBug(_)
 }
 
 test "the page must end up the same too" {
-    assert judge(recorded([], ["Total: 1"]), [], ["Total: 1"]) is .SamePage
-    assert judge(recorded(["a"], ["Total: 1"]), ["a"], ["Total: 1"]) is .SameBug(_)
-    assert judge(recorded(["a"], ["Total: 1"]), ["a"], ["Total: 2"]) is .OtherPage(_)
-    assert judge(recorded(["a"], ["Total: 1"]), [], ["Total: 1"]) is .NotSeen(_)
+    assert judge(recorded([], ["Total: 1"]), [], [], ["Total: 1"]) is .SamePage
+    assert judge(recorded(["a"], ["Total: 1"]), ["a"], [], ["Total: 1"]) is .SameBug(_)
+    assert judge(recorded(["a"], ["Total: 1"]), ["a"], [], ["Total: 2"]) is .OtherPage(_)
+    assert judge(recorded(["a"], ["Total: 1"]), [], [], ["Total: 1"]) is .NotSeen(_)
 }
 
 test "a page that ends up empty can be compared" {
-    assert judge(recorded([], ["Address: /"]), [], ["Address: /"]) is .SamePage
-    assert judge(recorded([], ["Address: /"]), [], ["Address: /", "Hi"]) is .OtherPage(_)
+    assert judge(recorded([], ["Address: /"]), [], [], ["Address: /"]) is .SamePage
+    assert judge(recorded([], ["Address: /"]), [], [], ["Address: /", "Hi"]) is .OtherPage(_)
 }
 
 test "lists the lines that differ, counting repeats" {
-    let verdict = judge(recorded([], ["Mug", "Mug", "Total: 24"]), [], ["Mug", "Total: 12"])
+    let verdict = judge(recorded([], ["Mug", "Mug", "Total: 24"]), [], [], ["Mug", "Total: 12"])
     if verdict is .OtherPage(change) {
         assert change.gone == ["Mug", "Total: 24"]
         assert change.new == ["Total: 12"]
@@ -38,9 +38,26 @@ test "lists the lines that differ, counting repeats" {
 }
 
 test "notices another order" {
-    if judge(recorded([], ["a", "b"]), [], ["b", "a"]) is .OtherPage(change) {
+    if judge(recorded([], ["a", "b"]), [], [], ["b", "a"]) is .OtherPage(change) {
         assert change.gone.is_empty() && change.new.is_empty()
     } else {
         assert false
     }
+}
+
+test "pop-ups must say the same" {
+    let r = recorded([], ["Address: /"])
+    r.dialogs = [
+        relive.recording.Dialog { message: "Not\nsaved", accepted: true, text: "", at_ms: 1 },
+        relive.recording.Dialog { message: "", accepted: true, text: "", at_ms: 2 },
+    ]
+    assert judge(r, [], ["Pop-up: Not saved"], ["Address: /"]) is .SamePage
+    if judge(r, [], [], ["Address: /"]) is .OtherPage(change) {
+        assert change.gone == ["Pop-up: Not saved"]
+    } else {
+        assert false
+    }
+    r.page = .None
+    assert judge(r, [], ["Pop-up: Not saved"], []) is .SamePage
+    assert judge(r, [], [], []) is .OtherPage(_)
 }

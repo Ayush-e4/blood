@@ -1,0 +1,21 @@
+/// Bugs that only a pop-up shows.
+namespace relive.cli
+
+@tag("chrome") @timeout(ms: 60000)
+test "a pop-up must come back with the same words" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        record_bug("search", ["save.click()"], 150, folder.join("profile")?, file)?
+        let saved = relive.recording.load(file)?
+        assert saved.errors.is_empty()
+        assert try_run(["replay", file.clone(), "--headless"])?.code == DONE
+        saved.dialogs[0].message = "Saved"
+        saved.save(file)?
+        let outcome = try_run(["replay", file, "--headless"])?
+        assert outcome.text.contains("Pop-up: Saved")
+        assert outcome.text.contains("Pop-up: TypeError: Cannot read properties of undefined (reading 'friends') (not saved)")
+        assert outcome.code == DIFFERENT
+    }
+}
