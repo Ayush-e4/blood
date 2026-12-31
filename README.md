@@ -62,6 +62,8 @@ python3 examples/cart/server.py
 - The final page is not compared if the tab is closed within about a quarter of a second of the last
   step
 - Dates, time zones and random numbers are not repeated inside workers
+- Web components with a closed shadow root count as one element: a click inside is repeated in their
+  middle, and typing inside is usually lost
 - Server-sent events, file uploads and extra tabs are not recorded
 
 ## Contributing

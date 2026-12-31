@@ -1,0 +1,33 @@
+/// Records a bug inside nested web components, stops the server, and replays the file.
+namespace relive.cli
+
+/// Types a name, picks a sold out seat, adds a ticket and presses Enter, all in shadow roots.
+priv fn ticket_bug() -> Vec<str> {
+    let order = "const order = document.querySelector('ticket-order').shadowRoot"
+    let name = "const input = order.querySelector('[title=Name]').shadowRoot.querySelector('input')"
+    [
+        "{ $order; $name; input.value = 'Ada'; input.dispatchEvent(new Event('input', { bubbles: true, composed: true })) }",
+        "{ $order; const seat = order.querySelector('select'); seat.value = 'Balcony'; seat.dispatchEvent(new Event('input', { bubbles: true, composed: true })) }",
+        "document.querySelector('ticket-order').shadowRoot.querySelector('button').click()",
+        "{ $order; $name; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true })) }",
+    ]
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "steps inside nested web components are repeated" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        record_bug("tickets", ticket_bug(), 300, folder.join("profile")?, file)?
+        let outcome = try_run(["replay", file.clone(), "--headless"])?
+        assert outcome.text.contains("Same bug again: TypeError")
+        assert outcome.code == DONE
+        let steps = summary(relive.recording.load(file)?)
+        let field = "ticket-order:nth-of-type(1) >>> :host > p:nth-of-type(2) > text-field:nth-of-type(1) >>> [id=\"value\"]"
+        assert steps.contains("1. type \"Ada\" in html > body:nth-of-type(1) > $field\n")
+        assert steps.contains("2. choose \"Balcony\" in html > body:nth-of-type(1) > ticket-order:nth-of-type(1) >>> [id=\"seat\"]\n")
+        assert steps.contains("3. click html > body:nth-of-type(1) > ticket-order:nth-of-type(1) >>> [id=\"add\"]\n")
+        assert steps.contains("4. press Enter in html > body:nth-of-type(1) > $field\n")
+    }
+}
