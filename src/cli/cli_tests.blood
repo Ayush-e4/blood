@@ -45,3 +45,12 @@ test "doctor reports the Chrome it found" {
         assert outcome.text.contains("works with relive")
     }
 }
+
+test "a file that cannot be used exits with 4 and says why" {
+    provide { std.sys.Host } {
+        provide { std.sys.Stdio.Capture } {
+            assert start(["show", "/no/such.relive"]) == FAILED
+            assert std.sys.Stdio.Capture.stderr_text()?.contains("could not read")
+        }
+    }
+}

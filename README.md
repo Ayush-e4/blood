@@ -24,9 +24,17 @@ opens it needs relive and Chrome, but not your server, database or code.
 |---|---|
 | `relive record URL [FILE]` | Record a bug. The default file is `bug.relive`. |
 | `relive replay [FILE]` | Replay it in a window. |
-| `relive replay [FILE] --headless` | Replay without a window. Exits 0 if the same errors happen and the page ends up the same, 1 if not. |
+| `relive replay [FILE] --headless` | Replay without a window. The exit code says whether the bug happened again. |
 | `relive show [FILE]` | List the steps, replies and errors in a file. |
 | `relive doctor` | Check that Chrome works with relive. |
+
+| Exit code | Meaning |
+|---|---|
+| 0 | Done. For `replay`: the same errors happened, and the page ended up the same. |
+| 1 | The replay ended differently. |
+| 2 | The command line was wrong. |
+| 3 | The recording has nothing to compare, so the replay proves nothing. |
+| 4 | relive could not finish, for example because an element was not found. |
 
 A recording may include logins and keys used in that session. Check it before posting it publicly.
 

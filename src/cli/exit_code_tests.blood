@@ -1,0 +1,61 @@
+/// Replays small recordings made by hand, so no server is needed.
+namespace relive.cli
+
+/// A recording of a page with one heading.
+priv fn small_recording() -> relive.recording.Recording {
+    let r = relive.recording.Recording.new("http://localhost:3000/")
+    r.time_zone = "UTC"
+    r.locale = "en-US"
+    r.responses.push(relive.recording.Response {
+        method: "GET", url: r.start_url.clone(), post_data: "", failed: false, status: 200,
+        headers: [relive.recording.Header { name: "Content-Type", value: "text/html" }],
+        body_base64: std.enc.base64_str(std.bytes.of_str("<h1>Hello</h1>"), .Standard), at_ms: 0, after_step: 0,
+    })
+    r
+}
+
+/// The exit code and everything `replay` prints for `r`.
+priv fn outcome_of(r: relive.recording.Recording) -> Outcome
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process } fails { std.Malformed, std.sys.IoError } {
+    let folder = std.r#test.TempDir.with_prefix("relive")?
+    defer std.r#test.TempDir.close_quiet(move folder)
+    let file = folder.join("bug.relive")?
+    r.save(file)?
+    provide { std.sys.Stdio.Capture } {
+        let code = start(["replay", file, "--headless"])
+        Outcome { code, text: "${std.sys.Stdio.Capture.stdout_text()?}${std.sys.Stdio.Capture.stderr_text()?}" }
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a recording with nothing to compare does not count as success" {
+    provide { std.sys.Host } {
+        let outcome = outcome_of(small_recording())?
+        assert outcome.text.contains("nothing to compare")
+        assert outcome.code == NOTHING_TO_COMPARE
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "the final page decides between done and different" {
+    provide { std.sys.Host } {
+        let r = small_recording()
+        let lines: Vec<str> = ["Address: http://localhost:3000/", "Hello"]
+        r.page = .Some(relive.recording.PageState { lines, at_ms: 0, after_step: 0 })
+        assert outcome_of(r)?.code == DONE
+        let other: Vec<str> = ["Address: http://localhost:3000/", "Goodbye"]
+        r.page = .Some(relive.recording.PageState { lines: other, at_ms: 0, after_step: 0 })
+        assert outcome_of(r)?.code == DIFFERENT
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a step that cannot be repeated is a failure, not a different result" {
+    provide { std.sys.Host } {
+        let r = small_recording()
+        r.steps.push(relive.recording.Step { kind: "click", selector: "#gone", value: "", at_ms: 0 })
+        let outcome = outcome_of(r)?
+        assert outcome.text.contains("could not find #gone")
+        assert outcome.code == FAILED
+    }
+}
