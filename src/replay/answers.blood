@@ -64,6 +64,12 @@ priv fn is_packing(name: str) -> bool {
     false
 }
 
+/// A saved header as the page should get it now.
+priv fn Answers.header(a: Answers, h: relive.recording.Header) -> relive.recording.Header {
+    if !std.text.eq_ignore_ascii_case(h.name, "set-cookie") { return h.clone() }
+    relive.recording.Header { name: h.name.clone(), value: lasting(h.value, a.started_wall_ms) }
+}
+
 @derive(std.Json)
 priv struct Fulfill {
     requestId: str
@@ -126,7 +132,7 @@ pub fn Answers.send_due(mut a: Answers, mut b: relive.cdp.Browser, session: str,
         } else {
             let fulfill = Fulfill {
                 requestId: due.request.clone(), responseCode: saved.status, body: saved.body_base64.clone(),
-                responseHeaders: [h.clone() for h in saved.headers if !is_packing(h.name)],
+                responseHeaders: [a.header(h) for h in saved.headers if !is_packing(h.name)],
             }
             b.send(session, "Fetch.fulfillRequest", std.json.encode(fulfill))?
         }

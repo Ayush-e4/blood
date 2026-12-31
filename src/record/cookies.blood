@@ -1,0 +1,58 @@
+/// Records the cookies that replies set, because pages read them to decide what to do.
+namespace relive.record
+
+/// Cookies whose reply is still to come.
+pub struct NewCookies {
+    priv id: str
+    priv headers: Vec<relive.recording.Header>
+}
+
+/// Reads Chrome's `Network.responseReceivedExtraInfo`. Chrome leaves cookies out of the reply it
+/// pauses, and tells about them here, usually just before that.
+pub fn note_cookies(mut r: relive.recording.Recording, mut waiting: Vec<NewCookies>, open: Vec<OpenRequest>,
+    params: str) fails { std.json.Bad } {
+    let event = std.json.Cursor.new(std.bytes.of_str(params))
+    let headers = read_cookies(event)?
+    if headers.is_empty() { return }
+    let id = event.str_or("requestId", "")?
+    let status = event.u64_or("statusCode", 0)?
+    if saved_reply(open, id) is .Some(i) {
+        // After a redirect, the next reply comes under the same id.
+        if r.responses[i].status == status {
+            r.responses[i].headers.append_move(move headers)
+            return
+        }
+    }
+    waiting.push(NewCookies { id, headers })
+}
+
+/// Takes the cookies of the reply that has now come.
+pub fn take_cookies(mut waiting: Vec<NewCookies>, id: str) -> Vec<relive.recording.Header> {
+    for i in 0..waiting.len() {
+        if waiting[i].id != id { continue }
+        if (try waiting.remove(i)).ok() is .Some(found) { return found.headers.clone() }
+    }
+    []
+}
+
+/// The cookies as headers, without those that only the server can read. The page never sees those,
+/// and they are often what keeps the user logged in.
+priv fn read_cookies(event: std.json.Cursor) -> Vec<relive.recording.Header> fails { std.json.Bad } {
+    let found: Vec<relive.recording.Header> = []
+    let headers = event.field("headers")?
+    while headers.next_field()? is .Some(header) {
+        if !std.text.eq_ignore_ascii_case(header.key_raw.to_str() ?? "", "set-cookie") { continue }
+        for cookie in header.value.as_str()?.lines() {
+            if !is_hidden(cookie) { found.push(relive.recording.Header { name: "set-cookie", value: cookie.clone() }) }
+        }
+    }
+    found
+}
+
+priv fn is_hidden(cookie: str) -> bool {
+    let parts = cookie.split(";")
+    for i in 1..parts.len() {
+        if std.text.eq_ignore_ascii_case(parts[i].trim(), "httponly") { return true }
+    }
+    false
+}

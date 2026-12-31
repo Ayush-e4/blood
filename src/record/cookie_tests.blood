@@ -1,0 +1,37 @@
+namespace relive.record
+
+priv fn seen(id: str, status: u64, cookies: str) -> str {
+    "{\"requestId\":\"$id\",\"statusCode\":$status,\"headers\":{\"Date\":\"x\",\"Set-Cookie\":${std.json.encode(cookies)}}}"
+}
+
+priv fn values(headers: Vec<relive.recording.Header>) -> str {
+    let all = ""
+    for h in headers { all.push("[${h.value}]") }
+    all
+}
+
+test "keeps the cookies that the page can read" {
+    let r = relive.recording.Recording.new("http://a/")
+    let waiting: Vec<NewCookies> = []
+    note_cookies(mut r, mut waiting, [], seen("1", 200, "a=1; Path=/\nsession=x; Path=/; HttpOnly\nb=2;httponly\nhttponly=3"))?
+    note_cookies(mut r, mut waiting, [], seen("2", 200, "session=x; HttpOnly"))?
+    note_cookies(mut r, mut waiting, [], "{\"requestId\":\"3\",\"headers\":{}}")?
+    assert take_cookies(mut waiting, "2").is_empty()
+    let kept = take_cookies(mut waiting, "1")
+    assert values(kept) == "[a=1; Path=/][httponly=3]"
+    assert waiting.is_empty()
+}
+
+test "cookies that Chrome tells about late still reach their reply" {
+    let r = relive.recording.Recording.new("http://a/")
+    let open: Vec<OpenRequest> = []
+    let waiting: Vec<NewCookies> = []
+    note_request(mut r, mut open, "Network.requestWillBeSent",
+        "{\"requestId\":\"1\",\"request\":{\"url\":\"http://a/\",\"method\":\"GET\"}}", 0)?
+    r.responses.push(read_reply("{\"request\":{\"url\":\"http://a/\"},\"responseStatusCode\":302}")?)
+    note_saved(r, mut open, "1")
+    note_cookies(mut r, mut waiting, open, seen("1", 200, "after=1"))?
+    note_cookies(mut r, mut waiting, open, seen("1", 302, "before=1"))?
+    assert values(r.responses[0].headers) == "[before=1]"
+    assert values(take_cookies(mut waiting, "1")) == "[after=1]"
+}

@@ -2,6 +2,7 @@
 import http.server
 import json
 import pathlib
+import secrets
 import sys
 import time
 import urllib.parse
@@ -15,7 +16,9 @@ class Search(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         url = urllib.parse.urlparse(self.path)
         if url.path == "/":
-            return self.reply("text/html", PAGE)
+            # The page can read the first one, only the server the second.
+            cookies = [f"visitor={secrets.token_hex(4)}; Path=/", "session=for-the-server-only; Path=/; HttpOnly"]
+            return self.reply("text/html", PAGE, cookies)
         answer = None
         if url.path == "/api/search":
             text = urllib.parse.parse_qs(url.query)["q"][0]
@@ -32,10 +35,12 @@ class Search(http.server.BaseHTTPRequestHandler):
             time.sleep(1.2)
         self.reply("application/json", json.dumps(answer).encode())
 
-    def reply(self, kind, body):
+    def reply(self, kind, body, cookies=()):
         self.send_response(200)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
+        for cookie in cookies:
+            self.send_header("Set-Cookie", cookie)
         self.end_headers()
         self.wfile.write(body)
 

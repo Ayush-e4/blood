@@ -14,6 +14,7 @@ pub struct Recorder {
     /// Chrome's ids for `recording.sockets`, in the same order.
     priv socket_ids: Vec<str>
     priv open: Vec<OpenRequest>
+    priv cookies: Vec<NewCookies>
     /// When the page was last asked what it shows, and whether the answer is still to come.
     priv looked_at: u64
     priv looking: bool
@@ -45,7 +46,9 @@ pub fn Recorder.start(mut b: relive.cdp.Browser, session: str, url: str) -> Reco
     recording.started_wall_ms = std.time.wall_ns() / 1_000_000
     let started = std.sys.Clock.now()
     b.send(session, "Page.navigate", "{\"url\":${std.json.encode(url)}}")?
-    Recorder { recording, session: session.clone(), started, socket_ids: [], open: [], looked_at: 0, looking: false }
+    Recorder {
+        recording, session: session.clone(), started, socket_ids: [], open: [], cookies: [], looked_at: 0, looking: false,
+    }
 }
 
 /// Runs a script and returns the text it gives.
@@ -77,12 +80,16 @@ pub fn Recorder.handle(mut r: Recorder, mut b: relive.cdp.Browser, event: relive
             }
             response.at_ms = r.now_ms()
             response.after_step = r.recording.steps.len()
-            r.recording.responses.push(move response)
             let network_id = std.json.Cursor.new(std.bytes.of_str(event.body)).str_or("networkId", "")?
+            response.headers.append_move(take_cookies(mut r.cookies, network_id))
+            r.recording.responses.push(move response)
             note_saved(r.recording, mut r.open, network_id)
         }
         "Network.requestWillBeSent" | "Network.loadingFinished" | "Network.loadingFailed" => {
             note_request(mut r.recording, mut r.open, event.method, event.body, r.now_ms())?
+        }
+        "Network.responseReceivedExtraInfo" => {
+            note_cookies(mut r.recording, mut r.cookies, r.open, event.body)?
         }
         "Runtime.bindingCalled" => {
             let step = read_step(event.body)?

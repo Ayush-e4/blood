@@ -4,7 +4,7 @@
 <style>body{font:16px system-ui;max-width:30rem;margin:3rem auto}button,input{font:inherit;padding:.3rem .7rem}</style>
 <h1>Search</h1>
 <input id="box" placeholder="Search"> <button id="profile">Profile</button>
-<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button> <button id="rename">Rename</button> <button id="report">Report</button> <button id="tour">Tour</button> <button id="refresh">Refresh</button>
+<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button> <button id="rename">Rename</button> <button id="report">Report</button> <button id="tour">Tour</button> <button id="refresh">Refresh</button> <button id="greet">Greet</button>
 <p id="out"></p>
 <script>
 const get = async (path) => (await fetch(path)).json();
@@ -48,6 +48,10 @@ refresh.onclick = async () => {
   await fetch("/api/user?_=" + Date.now(), { method: "GET" });
   const { text } = await get("/api/search?q=late&_=" + Date.now() + "&at=" + new Date().toISOString());
   throw new Error("Refreshed to " + text);
+};
+// Bug 10: greets by the wrong name. The server gives every visitor another one, in a cookie.
+greet.onclick = () => {
+  throw new Error("No visitor should be called " + /visitor=(\w+)/.exec(document.cookie)?.[1]);
 };
 // Bug 8: the tour does not fit next to the side panel that wide windows have.
 tour.onclick = () => {
