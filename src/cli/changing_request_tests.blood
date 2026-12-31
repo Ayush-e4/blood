@@ -4,7 +4,7 @@ namespace relive.cli
 @tag("chrome") @timeout(ms: 60000)
 test "requests that contain the current time still get their replies" {
     provide { std.sys.Host } {
-        let text = search_bug(["refresh.click()"], 150)?
+        let text = search_bug(["click refresh"], 150)?
         assert !text.contains("no reply for")
         assert text.contains("Same bug again: Error: Refreshed to late")
     }
@@ -13,7 +13,7 @@ test "requests that contain the current time still get their replies" {
 @tag("chrome") @timeout(ms: 60000)
 test "forms and addresses with random marks still get their replies" {
     provide { std.sys.Host } {
-        let text = search_bug(["rate.click()"], 150)?
+        let text = search_bug(["click rate"], 150)?
         assert !text.contains("no reply for")
         assert text.contains("Same bug again: Error: Rated 1 instead of 5")
     }
@@ -22,7 +22,7 @@ test "forms and addresses with random marks still get their replies" {
 @tag("chrome") @timeout(ms: 60000)
 test "a binary file that is different every time still gets its reply" {
     provide { std.sys.Host } {
-        let text = search_bug(["backup.click()"], 150)?
+        let text = search_bug(["click backup"], 150)?
         assert !text.contains("no reply for")
         assert text.contains("Same bug again: TypeError: Cannot read properties of undefined (reading 'trim')")
     }
