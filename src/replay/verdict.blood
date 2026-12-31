@@ -4,7 +4,7 @@ namespace relive.replay
 pub enum Verdict {
     /// Every recorded error happened again, and the page ended up the same if that is known.
     SameBug { error: str }
-    /// The errors happened again, the last one after everything the user did, so it is the bug. But
+    /// The errors happened again, and one was new after everything the user did, so it is the bug. But
     /// the pop-ups said something else, or the page ended up different.
     SameBugOtherPage { error: str, change: Change }
     /// A recorded error did not happen.
@@ -35,18 +35,45 @@ priv fn only_in(a: Vec<str>, b: Vec<str>) -> Vec<str> {
     found
 }
 
-/// Whether an error was the last thing that happened. An earlier one may have nothing to do with the
-/// bug: many pages log errors that nobody notices.
-priv fn ends_with_error(r: relive.recording.Recording) -> bool {
+priv fn times(errors: Vec<str>, error: str) -> u64 { errors.count { e => e == error } }
+
+/// Whether an error came after everything the user did. Older files only tell that of the last one.
+priv fn is_late(r: relive.recording.Recording, i: u64) -> bool {
     let last_step = if r.steps.is_empty() { 0 } else { r.steps[r.steps.len() - 1].at_ms }
-    r.last_error_ms > 0 && r.last_error_ms >= last_step
+    if r.error_times.len() == r.errors.len() { return r.error_times[i] >= last_step }
+    i == r.errors.len() - 1 && r.last_error_ms > 0 && r.last_error_ms >= last_step
 }
 
-/// Compares a recording with the errors, the pop-ups and the page seen in its replay.
-pub fn judge(r: relive.recording.Recording, errors: Vec<str>, popups: Vec<str>, page: Vec<str>) -> Verdict {
-    for error in r.errors {
-        if !errors.contains(error) { return .NotSeen(error.clone()) }
+/// The error that is the bug: it came after everything the user did, and was new then. Others may have
+/// nothing to do with the bug, because many pages log errors that nobody notices.
+priv fn the_bug(r: relive.recording.Recording) -> Option<str> {
+    let known: Set<str> = Set.new()
+    let bug: Option<str> = .None
+    for i in 0..r.errors.len() {
+        if !is_late(r, i) { known.insert(r.errors[i].clone()) }
+        else if !known.contains(r.errors[i]) || r.error_times.is_empty() { bug = .Some(r.errors[i].clone()) }
     }
+    bug
+}
+
+/// The first recorded error that did not happen again. If the only sign of the bug is an error that
+/// also came earlier, it must come late again, or as often as in the recording.
+priv fn not_seen(r: relive.recording.Recording, errors: Vec<str>, before: u64) -> Option<str> {
+    let repeated = !r.error_times.is_empty() && the_bug(r) is .None
+    for i in 0..r.errors.len() {
+        let error = r.errors[i]
+        let seen = times(errors, error)
+        let late = seen - times(errors[0..before].to_vec(), error)
+        if seen == 0 { return .Some(error.clone()) }
+        if repeated && is_late(r, i) && late == 0 && seen < times(r.errors, error) { return .Some(error.clone()) }
+    }
+    .None
+}
+
+/// Compares a recording with the errors, the pop-ups and the page seen in its replay. The first
+/// `before` errors happened before the last step.
+pub fn judge(r: relive.recording.Recording, errors: Vec<str>, popups: Vec<str>, page: Vec<str>, before: u64 = 0) -> Verdict {
+    if not_seen(r, errors, before) is .Some(error) { return .NotSeen(error) }
     let before = r.popups()
     let after = popups.clone()
     if r.page is .Some(recorded) {
@@ -55,9 +82,9 @@ pub fn judge(r: relive.recording.Recording, errors: Vec<str>, popups: Vec<str>, 
     }
     if before != after {
         let change = Change { gone: only_in(before, after), new: only_in(after, before) }
-        if ends_with_error(r) { return .SameBugOtherPage { error: r.errors[r.errors.len() - 1].clone(), change } }
+        if the_bug(r) is .Some(error) { return .SameBugOtherPage { error, change } }
         return .OtherPage(change)
     }
-    if !r.errors.is_empty() { return .SameBug(r.errors[0].clone()) }
+    if !r.errors.is_empty() { return .SameBug(the_bug(r) ?? r.errors[0].clone()) }
     if before.is_empty() { .NothingToCompare } else { .SamePage }
 }
