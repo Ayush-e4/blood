@@ -39,7 +39,13 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     }
     return outside + [host ? ":host" : "html", ...parts].join(" > ");
   };
-  const send = (kind, selector, value = "", more = {}) => window.__relive_step(JSON.stringify({ kind, selector, value, at_ms: 0, ...more }));
+  // A key whose step depends on what the page does with it. Later steps must not overtake it.
+  let undecided = null;
+  const decide = () => { const tell = undecided; undecided = null; tell?.(); };
+  const send = (kind, selector, value = "", more = {}) => {
+    decide();
+    window.__relive_step(JSON.stringify({ kind, selector, value, at_ms: 0, ...more }));
+  };
   const report = (kind, el, value, more) => send(kind, selectorOf(el), value, more);
   const ticks = (el) => ["checkbox", "radio", "file"].includes(el.type);
   const isInside = (el, host) => !!el && (hostOf(el) === host || isInside(hostOf(el), host));
@@ -146,8 +152,10 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     const selector = selectorOf(target), tell = () => send("press", selector, name, { key });
     const writes = [...name].length === 1 ? key.modifiers % 8 === 0 : /^(Backspace|Delete)$/.test(name) && target.value;
     // The text that comes from the key is reported instead, unless the page keeps the key for itself.
-    if (isText(target) && writes) setTimeout(() => { if (event.defaultPrevented) tell(); });
-    else tell();
+    if (!isText(target) || !writes) return tell();
+    decide();
+    undecided = () => { if (event.defaultPrevented) tell(); };
+    setTimeout(decide);
   });
   // The key being held in an editor. What the editor is asked to do meanwhile comes from that key.
   let held = null;
