@@ -61,3 +61,19 @@ test "pop-ups must say the same" {
     assert judge(r, [], ["Pop-up: Not saved"], []) is .SamePage
     assert judge(r, [], [], []) is .OtherPage(_)
 }
+
+test "an error after the last step is the bug, whatever else the page shows" {
+    let r = recorded(["harmless", "bug"], ["3 minutes ago"])
+    r.steps = [relive.recording.Step { kind: "click", selector: "#a", value: "", at_ms: 50 }]
+    r.last_error_ms = 60
+    if judge(r, ["harmless", "bug"], [], ["4 minutes ago"]) is .SameBugOtherPage { error, change } {
+        assert error == "bug"
+        assert change.gone == ["3 minutes ago"] && change.new == ["4 minutes ago"]
+    } else {
+        assert false
+    }
+    assert judge(r, ["harmless", "bug"], [], ["3 minutes ago"]) is .SameBug(_)
+    assert judge(r, ["harmless"], [], ["3 minutes ago"]) is .NotSeen(_)
+    r.last_error_ms = 40
+    assert judge(r, ["harmless", "bug"], [], ["4 minutes ago"]) is .OtherPage(_)
+}

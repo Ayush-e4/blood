@@ -11,6 +11,15 @@ priv fn print_lines(title: str, lines: Vec<str>) needs { std.sys.Stdio } fails {
     if lines.len() > SHOWN { std.sys.Stdio.write_out("    and ${lines.len() - SHOWN} more\n")? }
 }
 
+priv fn print_change(title: str, change: relive.replay.Change) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("$title\n")?
+    print_lines("Only in the recording:", change.gone)?
+    print_lines("Only in the replay:", change.new)?
+    if change.gone.is_empty() && change.new.is_empty() {
+        std.sys.Stdio.write_out("  The same lines, in another order.\n")?
+    }
+}
+
 priv fn print_missing(player: relive.replay.Player) needs { std.sys.Stdio } {
     for request in player.missing() {
         std.sys.Stdio.eprintln("relive: the recording has no reply for $request")
@@ -43,13 +52,13 @@ priv fn report(recording: relive.recording.Recording, player: relive.replay.Play
             std.sys.Stdio.write_out("The page ended up the same. The recording has no script errors.\n")?
             DONE
         }
+        .SameBugOtherPage { error, change } => {
+            std.sys.Stdio.write_out("Same bug again: $error\n")?
+            print_change("The rest of the page ended up different.", change)?
+            DONE
+        }
         .OtherPage(change) => {
-            std.sys.Stdio.write_out("The page ended up different.\n")?
-            print_lines("Only in the recording:", change.gone)?
-            print_lines("Only in the replay:", change.new)?
-            if change.gone.is_empty() && change.new.is_empty() {
-                std.sys.Stdio.write_out("  The same lines, in another order.\n")?
-            }
+            print_change("The page ended up different.", change)?
             DIFFERENT
         }
         .NothingToCompare => {

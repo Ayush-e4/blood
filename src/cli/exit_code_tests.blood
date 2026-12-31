@@ -50,6 +50,23 @@ test "the final page decides between done and different" {
 }
 
 @tag("chrome") @timeout(ms: 60000)
+test "an error at the end is the bug, even if the rest of the page is different" {
+    provide { std.sys.Host } {
+        let r = small_recording()
+        let page = "<h1>Hello</h1><script>throw new Error('broken')</script>"
+        r.responses[0].body_base64 = std.enc.base64_str(std.bytes.of_str(page), .Standard)
+        r.errors = ["Error: broken"]
+        r.last_error_ms = 1
+        let lines: Vec<str> = ["Address: http://localhost:3000/", "Goodbye"]
+        r.page = .Some(relive.recording.PageState { lines, at_ms: 0, after_step: 0 })
+        let outcome = outcome_of(r)?
+        assert outcome.text.contains("Same bug again: Error: broken\nThe rest of the page ended up different.\n")
+        assert outcome.text.contains("Only in the replay:\n    Hello\n")
+        assert outcome.code == DONE
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
 test "a step that cannot be repeated is a failure, not a different result" {
     provide { std.sys.Host } {
         let r = small_recording()
