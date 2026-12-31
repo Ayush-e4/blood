@@ -1,0 +1,149 @@
+/// Copies replies that may come slowly, such as the answers of a chat. The page gets every piece at once.
+namespace relive.record
+
+/// A reply that is complete this soon after it began is saved like any other, except live streams.
+priv const SLOW_MS: u64 = 100
+
+pub struct Stream {
+    priv network_id: str
+    priv response: relive.recording.Response
+    /// The parts of the body so far, each in base64, and when they came. The first piece is the start.
+    priv parts: Vec<str>
+    priv pieces: Vec<relive.recording.Piece>
+    /// The id of a question to Chrome, until it is answered.
+    priv asked: u64
+    /// The connection broke, so the page got an error after the last piece.
+    priv broken: bool = false
+    /// All of it has come, but Chrome was asked too late to send the pieces.
+    priv missed: bool = false
+}
+
+/// A server that knows the length of its reply has all of it ready. Redirects have no body.
+pub fn may_be_slow(response: relive.recording.Response) -> bool {
+    if response.status >= 300 && response.status < 400 { return false }
+    for header in response.headers {
+        if std.text.eq_ignore_ascii_case(header.name, "content-length") { return false }
+    }
+    true
+}
+
+/// How many bytes `base64` stands for.
+pub fn decoded_size(base64: str) -> u64 {
+    let padding = if base64.ends_with("==") { 2 } else if base64.ends_with("=") { 1 } else { 0 }
+    base64.len() / 4 * 3 - padding
+}
+
+/// Joins texts in base64.
+pub fn join_base64(parts: Vec<str>) -> str fails { std.Malformed } {
+    if parts.len() == 1 { return parts[0].clone() }
+    let all: Vec<u8> = []
+    for part in parts { all.append_move(std.enc.base64_decode_vec(std.bytes.of_str(part), .Standard)?) }
+    std.enc.base64_str(all, .Standard)
+}
+
+/// Lets the page have a reply as it comes, and asks Chrome for a copy of every piece.
+pub fn Recorder.start_stream(mut r: Recorder, mut b: relive.cdp.Browser, id: str, network_id: str,
+    move response: relive.recording.Response) needs { std.sys.Clock } fails { relive.cdp.Error } {
+    let asked = b.ask(r.session, "Network.streamResourceContent", "{\"requestId\":${std.json.encode(network_id)}}")?
+    go_on(mut b, r.session, id)?
+    let start = relive.recording.Piece { size: 0, at_ms: r.now_ms(), after_step: r.recording.steps.len() }
+    r.streams.push(Stream { network_id: network_id.clone(), response, parts: [], pieces: [start], asked })
+}
+
+priv fn Recorder.find_stream(r: Recorder, network_id: str) -> Option<u64> {
+    for i in 0..r.streams.len() {
+        if r.streams[i].network_id == network_id { return .Some(i) }
+    }
+    .None
+}
+
+/// Notes that the connection for a reply broke. Returns `false` if it is not one that comes in pieces.
+pub fn Recorder.break_stream(mut r: Recorder, network_id: str) -> bool {
+    let .Some(i) = r.find_stream(network_id) else { return false }
+    r.streams[i].broken = true
+    true
+}
+
+priv fn Recorder.add_piece(mut r: Recorder, i: u64, move part: str) needs { std.sys.Clock } {
+    let piece = relive.recording.Piece { size: decoded_size(part), at_ms: r.now_ms(), after_step: r.recording.steps.len() }
+    r.streams[i].parts.push(move part)
+    r.streams[i].pieces.push(move piece)
+}
+
+/// Handles `Network.dataReceived`. Chrome sends the data only if it was asked to.
+pub fn Recorder.note_piece(mut r: Recorder, params: str) needs { std.sys.Clock } fails { std.json.Bad } {
+    let event = std.json.Cursor.new(std.bytes.of_str(params))
+    let part = event.str_or("data", "")?
+    if part == "" { return }
+    if r.find_stream(event.str_or("requestId", "")?) is .Some(i) { r.add_piece(i, move part) }
+}
+
+/// Takes Chrome's answer to a question about a stream.
+pub fn Recorder.note_buffered(mut r: Recorder, answer: relive.cdp.Message)
+    needs { std.sys.Clock } fails { std.json.Bad } {
+    for i in 0..r.streams.len() {
+        if r.streams[i].asked != answer.id { continue }
+        r.streams[i].asked = 0
+        if r.streams[i].missed {
+            let body = read_body(answer)?
+            if body != "" { r.add_piece(i, move body) }
+            return r.save_stream(i, true)
+        }
+        if !answer.error.is_empty() { return }
+        // What came before Chrome was asked.
+        let part = std.json.Cursor.new(std.bytes.of_str(answer.body)).str_or("bufferedData", "")?
+        if part != "" { r.add_piece(i, move part) }
+        return
+    }
+}
+
+/// Handles `Network.loadingFinished` and `Network.loadingFailed`.
+pub fn Recorder.end_stream(mut r: Recorder, mut b: relive.cdp.Browser, method: str, params: str)
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    let event = std.json.Cursor.new(std.bytes.of_str(params))
+    let id = event.str_or("requestId", "")?
+    let .Some(i) = r.find_stream(id) else { return }
+    if method == "Network.loadingFinished" && r.streams[i].asked > 0 {
+        // The page did nothing else until it had the reply, so Chrome could not do that either.
+        r.streams[i].missed = true
+        r.streams[i].asked = b.ask(r.session, "Network.getResponseBody", "{\"requestId\":${std.json.encode(id)}}")?
+        return
+    }
+    r.save_stream(i, !event.bool_or("canceled", false)?)
+}
+
+priv fn Recorder.save_stream(mut r: Recorder, i: u64, complete: bool) needs { std.sys.Clock } {
+    let .Some(stream) = (try r.streams.remove(i)).ok() else { return }
+    let Stream { network_id, response, parts, pieces, broken, .. } = move stream
+    response.body_base64 = join_base64(parts) ?? ""
+    let end = relive.recording.Piece { size: 0, at_ms: r.now_ms(), after_step: r.recording.steps.len() }
+    let slow = end.at_ms - pieces[0].at_ms >= SLOW_MS || is_stream(response.headers)
+    response.at_ms = end.at_ms
+    response.after_step = end.after_step
+    if slow || !complete || broken {
+        response.at_ms = pieces[0].at_ms
+        response.after_step = pieces[0].after_step
+        if complete { pieces.push(move end) }
+        response.pieces = pieces
+    }
+    response.failed = complete && broken
+    response.unanswered = !complete
+    r.save_reply(network_id, move response)
+}
+
+/// Saves the replies that were still coming when the recording ended. What came after the last look at the
+/// page, step, error and pop-up is left out, because nobody knows what it changed.
+pub fn Recorder.end_streams(mut r: Recorder) needs { std.sys.Clock } {
+    let last_ms = std.num.max(r.looked_ms, r.recording.last_error_ms)
+    for step in r.recording.steps { last_ms = std.num.max(last_ms, step.at_ms) }
+    for dialog in r.recording.dialogs { last_ms = std.num.max(last_ms, dialog.at_ms) }
+    while !r.streams.is_empty() {
+        while r.streams[0].pieces.len() > 1 && r.streams[0].pieces[r.streams[0].pieces.len() - 1].at_ms > last_ms {
+            r.streams[0].pieces.truncate(r.streams[0].pieces.len() - 1)
+            r.streams[0].parts.truncate(r.streams[0].pieces.len() - 1)
+        }
+        r.save_stream(0, false)
+    }
+    // They were saved at their end, but count from their beginning.
+    std.sort.sort_by_key(mut r.recording.responses) { reply => reply.at_ms }
+}

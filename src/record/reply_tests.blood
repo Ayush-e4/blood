@@ -89,9 +89,65 @@ test "a live stream reaches the page while it is still open" {
         let script = "new EventSource('/api/news').onmessage = () => fetch('/api/total')"
         let r = record_search(script, CLOSE_TAB, "/api/total")?
         let .Some(news) = find_reply(r, "/api/news") else { assert false; return }
-        assert r.responses[news].body_base64 == ""
-        assert !r.responses[news].unanswered
+        assert r.responses[news].began()
     }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a reply without a length reaches the page piece by piece, and the pieces are saved" {
+    provide { std.sys.Host } {
+        // The error makes sure that the piece before it counts.
+        let read = "await reply.body.getReader().read(); console.error(new Error('got it')); fetch('/api/total')"
+        let script = "fetch('/api/log').then(async (reply) => { $read })"
+        let r = record_search(script, "0", "/api/total")?
+        let .Some(log) = find_reply(r, "/api/log") else { assert false; return }
+        assert log < (find_reply(r, "/api/total") ?? 0)
+        let reply = r.responses[log].clone()
+        assert reply.unanswered
+        assert reply.body_base64 == std.enc.base64_str(std.bytes.of_str("{\"n\": 1}"), .Standard)
+        assert [piece.size for piece in reply.pieces] == [0, 8]
+        assert reply.at_ms == reply.pieces[0].at_ms
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a slow reply is saved with its end, and a synchronous one too" {
+    provide { std.sys.Host } {
+        let read_now = "const now = new XMLHttpRequest(); now.open('GET', '/api/story?now', false); now.send()"
+        let script = "$read_now; fetch('/api/total'); fetch('/api/story').then((reply) => reply.text()).then(() => fetch('/api/job'))"
+        let r = record_search(script, "0", "/api/job")?
+        let whole = std.enc.base64_str(std.bytes.of_str("Once upön"), .Standard)
+        for path in ["/api/story", "/api/story?now"] {
+            let .Some(story) = find_reply(r, path) else { assert false; return }
+            let reply = r.responses[story].clone()
+            assert !reply.unanswered
+            assert reply.body_base64 == whole
+        }
+        let .Some(story) = find_reply(r, "/api/story") else { assert false; return }
+        let pieces = r.responses[story].pieces.clone()
+        let size = 0
+        for piece in pieces { size += piece.size }
+        assert size == 10
+        assert pieces[pieces.len() - 1].size == 0
+        assert r.responses[story].complete().0 >= r.responses[story].at_ms + 400
+    }
+}
+
+test "pieces are joined, also when a letter is split between two" {
+    let bytes = std.bytes.of_str("a€b")
+    let parts: Vec<str> = [std.enc.base64_str(bytes[0..2], .Standard), std.enc.base64_str(bytes[2..5], .Standard)]
+    assert [decoded_size(part) for part in parts] == [2, 3]
+    assert join_base64(parts)? == std.enc.base64_str(bytes, .Standard)
+    assert join_base64([])? == ""
+}
+
+test "a reply with a length or without a body is not expected to be slow" {
+    let reply = read_reply("{\"request\":{\"url\":\"http://a/b\"},\"responseStatusCode\":200}")?
+    assert may_be_slow(reply)
+    reply.headers.push(relive.recording.Header { name: "content-length", value: "3" })
+    assert !may_be_slow(reply)
+    let redirect = read_reply("{\"request\":{\"url\":\"http://a/b\"},\"responseStatusCode\":302}")?
+    assert !may_be_slow(redirect)
 }
 
 test "only a cancelled request stops waiting for its body" {

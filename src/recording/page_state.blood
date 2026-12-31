@@ -47,7 +47,7 @@ pub struct PageState {
 pub fn Recording.settled_ms(r: Recording) -> u64 {
     let last = r.last_error_ms
     if r.page is .Some(page) { last = std.num.max(last, page.at_ms) }
-    for reply in r.responses { if !reply.unanswered { last = std.num.max(last, reply.at_ms) } }
+    for reply in r.responses { if reply.began() { last = std.num.max(last, reply.complete().0) } }
     for socket in r.sockets { for frame in socket.frames { last = std.num.max(last, frame.at_ms) } }
     for dialog in r.dialogs { last = std.num.max(last, dialog.at_ms) }
     last

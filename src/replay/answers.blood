@@ -22,6 +22,10 @@ pub struct Answers {
     priv excused_ms: u64
     /// Replies before this one are no longer expected to be asked for.
     priv expected_from: u64
+    /// Replies of which the page has the beginning.
+    priv flows: Vec<Flow>
+    /// Chrome's ids of the requests made with `fetch`.
+    priv fetches: Vec<str>
 }
 
 priv struct Waiting {
@@ -46,7 +50,7 @@ priv struct Document {
 pub fn Answers.new(move responses: Vec<relive.recording.Response>, started_wall_ms: u64 = 0) -> Answers {
     let used = Vec.filled(responses.len(), false)
     Answers { responses, used, started_wall_ms, missing: [], missing_in_time: .None, waiting: [], arriving: [],
-        asked: 0, documents: [], excused_ms: 0, expected_from: 0 }
+        asked: 0, documents: [], excused_ms: 0, expected_from: 0, flows: [], fetches: [] }
 }
 
 /// The index of the reply for a request. A request that was not recorded gets the reply of one
@@ -124,22 +128,26 @@ pub fn Answers.ask(mut a: Answers, mut b: relive.cdp.Browser, session: str, para
         request.str_or("method", "GET")?, request.str_or("url", "")?, request.str_or("postData", "")?)
     match picked {
         // Without an answer, the page cancels it as it did before.
-        .Some(reply) => if !a.responses[reply].unanswered { a.waiting.push(Waiting { request: id, network, reply, turn }) }
+        .Some(reply) => if a.responses[reply].began() { a.waiting.push(Waiting { request: id, network, reply, turn }) }
         .None => refuse(mut b, session, id)?
     }
 }
 
 /// The next request to answer. Replies keep their recorded order, their recorded time and their
-/// side of each step, and come after the socket messages that they followed. `hurry` ignores all but
-/// the order of replies.
+/// side of each step, and come after the socket messages and the pieces that they followed. `hurry`
+/// ignores all but the order of replies.
 pub fn Answers.take_due(mut a: Answers, s: Sockets, step: u64, now_ms: u64, hurry: bool) -> Option<Waiting> {
     if a.waiting.is_empty() { return .None }
     let first = 0
+    let (at_ms, after_step) = a.due(a.waiting[0].reply, a.waiting[0].network)
     for i in 1..a.waiting.len() {
-        if a.waiting[i].reply < a.waiting[first].reply { first = i }
+        let (ms, after) = a.due(a.waiting[i].reply, a.waiting[i].network)
+        if ms > at_ms || (ms == at_ms && a.waiting[i].reply > a.waiting[first].reply) { continue }
+        first = i
+        at_ms = ms
+        after_step = after
     }
-    let reply = a.responses[a.waiting[first].reply]
-    if !hurry && (reply.after_step > step || reply.at_ms > now_ms || s.behind(reply.at_ms)) { return .None }
+    if !hurry && (after_step > step || at_ms > now_ms || s.behind(at_ms) || a.owes_piece(at_ms)) { return .None }
     (try a.waiting.remove(first)).ok()
 }
 
@@ -163,35 +171,42 @@ pub fn Answers.navigated(mut a: Answers, params: str) fails { std.json.Bad } {
     for w in a.waiting { if w.turn < from { a.used[w.reply] = false } }
     a.waiting = [w.clone() for w in a.waiting if w.turn >= from]
     a.arriving = [w.clone() for w in a.arriving if w.turn >= from]
+    a.flows.retain { f => f.turn >= from }
 }
 
-priv fn Answers.awaited(a: Answers, reply: u64, at_ms: u64) -> bool {
-    a.responses[reply].at_ms >= a.excused_ms && a.responses[reply].at_ms < at_ms
+pub fn Answers.awaited(a: Answers, due_ms: u64, at_ms: u64) -> bool {
+    due_ms >= a.excused_ms && due_ms < at_ms
 }
 
-/// Whether a reply from before `at_ms` has not reached the page yet.
+/// Whether a reply from before `at_ms`, or a piece of one, has not reached the page yet.
 pub fn Answers.pending(a: Answers, at_ms: u64) -> bool {
-    for w in a.waiting { if a.awaited(w.reply, at_ms) { return true } }
-    for w in a.arriving { if a.awaited(w.reply, at_ms) { return true } }
+    for w in a.waiting { if a.awaited(a.due(w.reply, w.network).0, at_ms) { return true } }
+    for w in a.arriving { if a.awaited(a.due(w.reply, w.network).0, at_ms) { return true } }
     for i in 0..a.responses.len() {
-        if !a.used[i] && !a.responses[i].unanswered && a.awaited(i, at_ms) { return true }
+        if !a.used[i] && a.responses[i].began() && a.awaited(a.responses[i].at_ms, at_ms) { return true }
     }
-    false
+    a.owes_piece(at_ms)
 }
 
-/// When the first reply that is due by its step and time was recorded.
+/// When the first reply or piece that is due by its step and time was recorded.
 pub fn Answers.first_held(a: Answers, step: u64, now_ms: u64) -> Option<u64> {
     let first: Option<u64> = .None
     for w in a.waiting {
-        let reply = a.responses[w.reply]
-        if reply.after_step <= step && reply.at_ms <= now_ms { first = .Some(std.num.min(first ?? reply.at_ms, reply.at_ms)) }
+        let (at_ms, after_step) = a.due(w.reply, w.network)
+        if after_step <= step && at_ms <= now_ms { first = .Some(std.num.min(first ?? at_ms, at_ms)) }
+    }
+    for f in a.flows {
+        let piece = a.next_piece(f)
+        if f.context == 0 || piece.after_step > step || piece.at_ms > now_ms { continue }
+        first = .Some(std.num.min(first ?? piece.at_ms, piece.at_ms))
     }
     first
 }
 
 /// Whether the page has yet to ask for or be sent something it had before the next step when recorded.
 pub fn Answers.behind(a: Answers, step: u64) -> bool {
-    for w in a.waiting { if a.responses[w.reply].after_step <= step { return true } }
+    for w in a.waiting { if a.due(w.reply, w.network).1 <= step { return true } }
+    for f in a.flows { if a.next_piece(f).after_step <= step { return true } }
     for i in a.expected_from..a.responses.len() {
         if a.responses[i].after_step > step { return false }
         if !a.used[i] { return true }
@@ -204,6 +219,7 @@ pub fn Answers.give_up(mut a: Answers, step: u64) {
     while a.expected_from < a.responses.len() && a.responses[a.expected_from].after_step <= step {
         a.expected_from += 1
     }
+    a.flows.retain { f => f.context > 0 }
 }
 
 /// Sends the replies that are due.
@@ -211,13 +227,22 @@ pub fn Answers.send_due(mut a: Answers, mut b: relive.cdp.Browser, session: str,
     fails { relive.cdp.Error } {
     while a.take_due(s, s.step, now_ms, hurry) is .Some(due) {
         if due.network != "" { a.arriving.push(Arriving { network: due.network.clone(), reply: due.reply, turn: due.turn }) }
+        let live = a.is_live(due.reply, due.network)
+        let stream = if live { a.start_flow(due.reply, due.turn) } else { "" }
         let saved = a.responses[due.reply]
-        if saved.failed {
+        if saved.failed && !live {
             refuse(mut b, session, due.request)?
         } else {
             let fulfill = Fulfill {
-                requestId: due.request.clone(), responseCode: saved.status, body: saved.body_base64.clone(),
+                requestId: due.request.clone(), responseCode: saved.status,
+                body: if live { "" } else { saved.body_base64.clone() },
                 responseHeaders: [a.header(h) for h in saved.headers if !is_packing(h.name)],
+            }
+            if live {
+                fulfill.responseHeaders.push(relive.recording.Header { name: STREAM_HEADER, value: stream })
+                // Otherwise the page cannot see the mark on a reply from another site.
+                fulfill.responseHeaders.push(
+                    relive.recording.Header { name: "access-control-expose-headers", value: STREAM_HEADER })
             }
             b.send(session, "Fetch.fulfillRequest", std.json.encode(fulfill))?
         }

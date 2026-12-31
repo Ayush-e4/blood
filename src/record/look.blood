@@ -16,6 +16,7 @@ pub fn read_lines(reply: relive.cdp.Message) -> Option<Vec<str>> fails { std.jso
 /// Notes the answer to the last question.
 pub fn Recorder.note_look(mut r: Recorder, reply: relive.cdp.Message) needs { std.sys.Clock } fails { std.json.Bad } {
     r.look_id = 0
+    r.looked_ms = r.now_ms()
     if read_lines(reply)? is .Some(lines) { note_page(mut r.recording, move lines, r.now_ms()) }
 }
 

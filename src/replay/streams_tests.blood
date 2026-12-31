@@ -1,0 +1,71 @@
+namespace relive.replay
+
+/// A reply from 10 ms with pieces at 20 and at 40 ms, and another reply from 30 ms.
+priv fn chat() -> Answers {
+    let (chat, other) = (saved("/chat", "", "YWJj"), saved("/other", "", ""))
+    chat.at_ms = 10
+    chat.pieces = [
+        relive.recording.Piece { size: 0, at_ms: 10, after_step: 0 },
+        relive.recording.Piece { size: 2, at_ms: 20, after_step: 0 },
+        relive.recording.Piece { size: 1, at_ms: 40, after_step: 1 },
+        relive.recording.Piece { size: 0, at_ms: 50, after_step: 1 },
+    ]
+    other.at_ms = 30
+    Answers.new([move chat, move other])
+}
+
+/// What the page is called with next, or nothing.
+priv fn call(mut a: Answers, step: u64, now_ms: u64) -> str {
+    match a.take_piece(at_step(step), now_ms, false) {
+        .Some(found) => found.script.replace("window.__relive_streams?.", "")
+        .None => ""
+    }
+}
+
+priv const FETCH: str = "{\"type\":\"Fetch\",\"requestId\":\"/chat\"}"
+priv const OPEN: str = "{\"executionContextId\":3,\"payload\":\"{\\\"what\\\":\\\"open\\\",\\\"id\\\":\\\"5\\\"}\"}"
+priv const STOP: str = "{\"executionContextId\":3,\"payload\":\"{\\\"what\\\":\\\"stop\\\",\\\"id\\\":\\\"5\\\"}\"}"
+
+test "pieces wait for their step and time, and for the replies before them" {
+    let a = chat()
+    a.note_fetch(FETCH)?
+    wait_for(mut a, "/chat")
+    wait_for(mut a, "/other")
+    assert due(mut a, at_step(0), 9) == ""
+    assert due(mut a, at_step(0), 50) == "/chat"
+    assert a.start_flow(0, 5) == "5"
+    // The frame has yet to say that it wants the pieces, and the other reply came after the first one.
+    assert call(mut a, 0, 50) == ""
+    assert due(mut a, at_step(0), 50) == ""
+    assert a.behind(0)
+    a.hear_stream(OPEN)?
+    assert call(mut a, 0, 19) == ""
+    assert call(mut a, 0, 50) == "push(\"5\",\"YWI=\")"
+    assert !a.pending(30)
+    assert call(mut a, 1, 50) == ""
+    assert due(mut a, at_step(1), 50) == "/other"
+    assert call(mut a, 0, 50) == ""
+    assert call(mut a, 1, 50) == "push(\"5\",\"Yw==\")"
+    assert call(mut a, 1, 50) == "end(\"5\")"
+    assert call(mut a, 1, 50) == "" && !a.behind(1)
+}
+
+test "a page that stops reading a reply gets no more of it" {
+    let a = chat()
+    a.start_flow(0, 5)
+    a.hear_stream(OPEN)?
+    a.hear_stream(STOP)?
+    assert call(mut a, 1, 50) == ""
+}
+
+test "a reply that never ended is only given to those who can take pieces" {
+    let a = chat()
+    a.responses[0].unanswered = true
+    wait_for(mut a, "/other")
+    assert due(mut a, at_step(1), 1_000) == "/other"
+    wait_for(mut a, "/chat")
+    assert due(mut a, at_step(1), 1_000) == ""
+    assert !a.behind(0)
+    a.note_fetch(FETCH)?
+    assert due(mut a, at_step(1), 1_000) == "/chat"
+}

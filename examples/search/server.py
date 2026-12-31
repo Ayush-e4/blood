@@ -39,6 +39,10 @@ class Search(http.server.BaseHTTPRequestHandler):
             return self.reply("application/json", b'["pen", "mug"]', pause=1)
         elif url.path == "/api/news":
             return self.reply("text/event-stream", b"data: 1\n\ndata: 2\n\n", pause=60)
+        elif url.path == "/api/story":
+            return self.reply("text/plain; charset=utf-8", "Once upön".encode(), pause=0.5, tell_length=False)
+        elif url.path == "/api/log":
+            return self.reply("application/x-ndjson", b'{"n": 1}{"n": 2}', pause=60, tell_length=False)
         elif url.path == "/api/files":
             answer = {"files": ["notes.txt"]}
         elif url.path == "/api/total":
@@ -49,10 +53,11 @@ class Search(http.server.BaseHTTPRequestHandler):
         self.rfile.read(int(self.headers["Content-Length"]))
         self.reply("application/json", b'{"stars": 1}')
 
-    def reply(self, kind, body, cookies=(), pause=0):
+    def reply(self, kind, body, cookies=(), pause=0, tell_length=True):
         self.send_response(200)
         self.send_header("Content-Type", kind)
-        self.send_header("Content-Length", str(len(body)))
+        if tell_length:
+            self.send_header("Content-Length", str(len(body)))
         for cookie in cookies:
             self.send_header("Set-Cookie", cookie)
         self.end_headers()

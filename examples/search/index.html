@@ -4,7 +4,7 @@
 <style>body{font:16px system-ui;max-width:30rem;margin:3rem auto}button,input{font:inherit;padding:.3rem .7rem}[contenteditable]{border:1px solid;min-height:1.5rem;margin:.5rem 0}</style>
 <h1>Search</h1>
 <input id="box" placeholder="Search"> <button id="profile">Profile</button>
-<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button> <button id="rename">Rename</button> <button id="report">Report</button> <button id="tour">Tour</button> <button id="refresh">Refresh</button> <button id="greet">Greet</button> <button id="stock">Stock</button> <button id="share">Share</button> <button id="rate">Rate</button> <button id="folder">Folder</button> <button id="save">Save</button> <button id="send">Send</button> <button id="backup">Back up</button> <button id="offline">Use offline</button> <button id="more">More</button> <button id="letter">Letter</button> <button id="photo">Photo</button> <button id="team">Team</button>
+<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button> <button id="rename">Rename</button> <button id="report">Report</button> <button id="tour">Tour</button> <button id="refresh">Refresh</button> <button id="greet">Greet</button> <button id="stock">Stock</button> <button id="share">Share</button> <button id="rate">Rate</button> <button id="folder">Folder</button> <button id="save">Save</button> <button id="send">Send</button> <button id="backup">Back up</button> <button id="offline">Use offline</button> <button id="more">More</button> <button id="letter">Letter</button> <button id="photo">Photo</button> <button id="team">Team</button> <button id="log">Log</button>
 <p id="out"></p>
 <div id="filter" contenteditable></div>
 <div id="memo" contenteditable><p>Buy <b>two</b> mugs</p><p>and a pen</p></div>
@@ -189,6 +189,13 @@ team.onclick = () => {
     });
   };
   draw();
+};
+// Bug 24: the news fail. The log and the news are streams that stay open, so they can only be read piece
+// by piece.
+log.onclick = async () => {
+  const lines = (await fetch("/api/log")).body.getReader();
+  const { n } = JSON.parse(new TextDecoder().decode((await lines.read()).value));
+  new EventSource("/api/news").onmessage = ({ data }) => { throw new Error(`No news ${data} after line ${n}`); };
 };
 // Bug 22: writing to Bo fails. All of it works with keys: "c" opens the chat, the arrow keys choose who
 // gets the message, Escape starts again and Enter sends it.

@@ -6,6 +6,8 @@ pub struct OpenRequest {
     priv method: str
     priv url: str
     priv post_data: str
+    /// What asked for it, as Chrome calls it: `Document`, `Script`, `Fetch`, `XHR` and so on.
+    priv kind: str
     /// Where its reply is in the recording, once there is one.
     priv saved: Option<u64>
 }
@@ -23,7 +25,7 @@ pub fn note_request(mut r: relive.recording.Recording, mut open: Vec<OpenRequest
         if !url.starts_with("http") { return }
         open.push(OpenRequest {
             id, url, method: request.str_or("method", "GET")?,
-            post_data: request.str_or("postData", "")?, saved: .None,
+            post_data: request.str_or("postData", "")?, kind: event.str_or("type", "")?, saved: .None,
         })
     } else if method == "Network.loadingFailed" && event.bool_or("canceled", false)? {
         if known is .Some(request) { add_unanswered(mut r, request, now_ms) }
@@ -43,6 +45,14 @@ pub fn saved_reply(open: Vec<OpenRequest>, id: str) -> Option<u64> {
         if request.id == id { return request.saved }
     }
     .None
+}
+
+/// Whether the page's own code reads the reply to the request Chrome calls `id`.
+pub fn is_from_code(open: Vec<OpenRequest>, id: str) -> bool {
+    for request in open {
+        if request.id == id { return request.kind == "Fetch" || request.kind == "XHR" || request.kind == "EventSource" }
+    }
+    false
 }
 
 /// Adds the requests that were still waiting when the recording ended.

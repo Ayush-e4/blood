@@ -40,7 +40,7 @@ pub fn summary(r: relive.recording.Recording) -> str {
     for i in 0..actions.len() { out.push("  ${i + 1}. ${plain("${describe(actions[i])}${describe_way(actions[i])}")}\n") }
     out.push("\nReplies:\n")
     for reply in r.responses {
-        let status = if reply.unanswered { "no reply" } else if reply.failed { "failed" } else { "${reply.status}" }
+        let status = if !reply.began() { "no reply" } else if reply.failed { "failed" } else { "${reply.status}" }
         out.push("  $status ${plain("${reply.method} ${reply.url}")}\n")
     }
     if !r.dialogs.is_empty() { out.push("\nPop-ups:\n") }
