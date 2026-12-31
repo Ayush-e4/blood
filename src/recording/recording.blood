@@ -30,12 +30,22 @@ pub struct Response {
 /// One thing the user did.
 @derive(std.Json)
 pub struct Step {
-    /// `click`, `input`, `select` or `enter`.
+    /// `click`, `input`, `select` or `enter`. In rich text editors also `key` (one key press), `insert`
+    /// (text that came without a key), `paste` and `cut`.
     pub kind: str
     /// CSS. ` >>> ` between two selectors means "inside that element's shadow root".
     pub selector: str
     pub value: str
     pub at_ms: u64
+    /// For `key`. `value` is the name or letter of the key.
+    @std.Json(omit_empty)
+    pub key: Option<Key> = .None
+    /// For clicks in an editor: what was selected then. For `insert`: what the text replaces.
+    @std.Json(omit_empty)
+    pub caret: Option<Caret> = .None
+    /// For `paste`: the formatted text, if there was one.
+    @std.Json(omit_empty)
+    pub html: str = ""
 }
 
 /// One WebSocket message.
@@ -117,10 +127,22 @@ pub fn Recording.popups(r: Recording) -> Vec<str> {
     [popup_line(d.message) for d in r.dialogs if popup_line(d.message) != ""]
 }
 
-/// The steps as a person would describe them: typing in one field counts once.
+/// The steps as a person would describe them: typing in one field counts once. Everything typed in an
+/// editor becomes one step of the kind `type`, with a readable list as its value.
 pub fn Recording.actions(r: Recording) -> Vec<Step> {
     let actions: Vec<Step> = []
-    for step in r.steps {
+    let i = 0
+    while i < r.steps.len() {
+        let step = r.steps[i]
+        if step.is_typing() {
+            let end = i
+            while end < r.steps.len() && r.steps[end].is_typing() && r.steps[end].selector == step.selector { end += 1 }
+            let value = describe_typing(r.steps[i..end])
+            actions.push(Step { kind: "type", selector: step.selector.clone(), value, at_ms: step.at_ms })
+            i = end
+            continue
+        }
+        i += 1
         let count = actions.len()
         if step.kind == "input" && count > 0 {
             let same = actions[count - 1].kind == "input" && actions[count - 1].selector == step.selector

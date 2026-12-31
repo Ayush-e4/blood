@@ -69,6 +69,9 @@ python3 examples/cart/server.py
 - Dates, time zones and random numbers are not repeated inside workers
 - Web components with a closed shadow root count as one element: a click inside is repeated in their
   middle, and typing inside is usually lost
+- In rich text editors, text or files dropped with the mouse, pasted files, and undo or formatting from
+  Chrome's own menu are not repeated. Shortcuts such as Cmd+B only work if the replay runs on the same
+  kind of system as the recording. Editors inside an iframe are not recorded
 - Server-sent events, file uploads and extra tabs are not recorded
 - Service workers are not installed, so bugs in offline modes and push messages cannot be recorded
 

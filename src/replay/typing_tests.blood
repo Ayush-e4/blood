@@ -1,0 +1,62 @@
+/// Checks how typing and clicking in an editor are repeated.
+namespace relive.replay
+
+priv fn pressed(name: str, modifiers: u64) -> relive.recording.Step {
+    let key = relive.recording.Key { code: "KeyA", key_code: 65, modifiers }
+    relive.recording.Step { kind: "key", selector: "#a", value: name.clone(), at_ms: 1, key: .Some(key) }
+}
+
+test "only keys that write something carry text" {
+    let (letter, up) = key_events(pressed("A", relive.recording.SHIFT))
+    assert letter == "{\"type\":\"keyDown\",\"key\":\"A\",\"code\":\"KeyA\",\"windowsVirtualKeyCode\":65,\"modifiers\":8,\"text\":\"A\"}"
+    assert up == "{\"type\":\"keyUp\",\"key\":\"A\",\"code\":\"KeyA\",\"windowsVirtualKeyCode\":65,\"modifiers\":8}"
+    assert key_events(pressed("Enter", 0)).0.contains("\"text\":\"\\r\"")
+    for step in [pressed("a", relive.recording.CONTROL), pressed("Backspace", 0), pressed("a", relive.recording.META)] {
+        let (down, _) = key_events(step)
+        assert down.starts_with("{\"type\":\"rawKeyDown\"") && !down.contains("text")
+        assert down.contains("selectAll") == (step.value == "a" && down.contains("\"modifiers\":4"))
+    }
+}
+
+/// An editor in a shadow root, with a paragraph far below the first screen.
+priv const EDITOR: str = r#"document.body.innerHTML = "<div id=host></div>";
+  const root = host.attachShadow({ mode: "open" });
+  root.innerHTML = "<div id=note contenteditable><p>One</p><p style='margin-top:3000px'>Two <b>three</b></p></div>";
+  window.told = () => { const s = root.getSelection(); return root.activeElement?.id + " " + s.anchorNode.data + s.anchorOffset + " " + s.focusNode.data + s.focusOffset; };"#
+
+priv fn ask_page(mut b: relive.cdp.Browser, session: str, script: str) -> str
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    let reply = b.call(session, "Runtime.evaluate", "{\"expression\":${std.json.encode("JSON.stringify($script)")}}")?
+    std.json.Cursor.new(std.bytes.of_str(reply)).field("result")?.str_or("value", "null")?
+}
+
+/// Clicks as a replay would, and tells which text is selected then.
+priv fn selected(mut b: relive.cdp.Browser, session: str, selector: str, move caret: relive.recording.Caret) -> str
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    let step = relive.recording.Step { kind: "click", selector: selector.clone(), value: "", at_ms: 1, caret: .Some(caret) }
+    let at = std.json.Cursor.new(std.bytes.of_str(ask_page(mut b, session, ready(step))?))
+    let place = "\"x\":${at.f64_or("x", 0.0)?},\"y\":${at.f64_or("y", 0.0)?}"
+    for kind in ["mousePressed", "mouseReleased"] {
+        b.call(session, "Input.dispatchMouseEvent", "{\"type\":\"$kind\",$place,\"button\":\"left\",\"clickCount\":1}")?
+    }
+    ask_page(mut b, session, "told()")?
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a click puts the caret back, also far down and in a shadow root" {
+    provide { std.sys.Host } {
+        let profile = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move profile)
+        let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile.path(), true)?
+        defer browser.close()
+        let session = browser.attach()?
+        browser.call(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(EDITOR)}}")?
+        let caret = relive.recording.Caret { anchor: [1, 0, 3], focus: [1, 0, 3] }
+        assert selected(mut browser, session, "#host >>> #note", move caret)? == "\"note Two 3 Two 3\""
+        let word = relive.recording.Caret { anchor: [1, 0, 1], focus: [1, 1, 0, 5] }
+        assert selected(mut browser, session, "#host >>> b", move word)? == "\"note Two 1 three5\""
+        // A place that is not there is ignored.
+        let gone = relive.recording.Caret { anchor: [7, 0], focus: [7, 0] }
+        assert selected(mut browser, session, "#host >>> b", move gone)?.starts_with("\"note three")
+    }
+}

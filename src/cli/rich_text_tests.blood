@@ -1,0 +1,65 @@
+/// Typing in rich text editors.
+namespace relive.cli
+
+/// A script that gives the letters `from` to `to` of a text.
+priv fn letters(node: str, from: u64, to: u64) -> str {
+    "((range) => { range.setStart($node, $from); range.setEnd($node, $to); return range; })(document.createRange())"
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "an editor that keeps its own text gets the same keys" {
+    provide { std.sys.Host } {
+        // The final text shows that the caret, the bold letter and the refused letter are repeated.
+        let text = search_bug([
+            "click filter", "type lael =", "click filter.children[1]", "press ArrowRight", "press Control+b", "type b",
+            "press Control+i", "type s", "press Backspace", "click filter.lastChild", "press ArrowRight", "type x",
+        ], 60)?
+        assert text.contains("Same bug again: Error: No label fits <i>l</i><i>a</i><b>b</b><i>e</i><i>l</i><i> </i><i>=</i>")
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "an editor that leaves the work to Chrome ends up the same" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        record_bug("search", [
+            // Cuts "two" with the mouse, and pastes it at the end of the second line.
+            "click ${letters("memo.querySelector('b').firstChild", 0, 0)}, memo.querySelector('b')",
+            "press Control+x",
+            "type 3",
+            "click ${letters("memo.lastChild.firstChild", 0, 6)}",
+            "press Enter", "type  X", "press Shift+Enter",
+            "press Control+v",
+            "press Shift+ArrowLeft", "press Backspace",
+            "insert é",
+            "press Control+a", "press ArrowRight",
+            "type !",
+        ], 60, folder.join("profile")?, file)?
+        let saved = relive.recording.load(file)?
+        assert summary(saved).contains("2. type cut, \"3\" in [id=\"memo\"]\n")
+        assert summary(saved).contains("4. type Enter, \" X\", Shift+Enter, paste \"two\", Shift+ArrowLeft, Backspace, \"é\", Ctrl+A, ArrowRight, \"!\" in [id=\"memo\"]\n")
+        let outcome = try_run(["replay", file, "--headless"])?
+        assert outcome.text.contains("The page ended up the same")
+        assert outcome.code == DONE
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "older recordings of editors and Cmd+A from a Mac still work" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        record_bug("search", ["click memo", "press Control+a", "type x"], 60, folder.join("profile")?, file)?
+        let saved = relive.recording.load(file)?
+        saved.steps[1].key = .Some(relive.recording.Key { code: "KeyA", key_code: 65, modifiers: relive.recording.META })
+        saved.save(file)?
+        assert try_run(["replay", file.clone(), "--headless"])?.code == DONE
+        // Before keys were recorded, there was one step with the whole text.
+        saved.steps = [relive.recording.Step { kind: "input", selector: "[id=\"memo\"]", value: "x", at_ms: saved.steps[1].at_ms }]
+        saved.save(file)?
+        assert try_run(["replay", file, "--headless"])?.code == DONE
+    }
+}

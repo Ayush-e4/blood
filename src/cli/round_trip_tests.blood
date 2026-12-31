@@ -20,7 +20,8 @@ priv fn coupon_bug() -> Vec<str> {
 }
 priv fn chat_bug() -> Vec<str> { ["lobby.click()", "attic.click()"] }
 
-/// Uses the sample app `name` as a person would, one script per action, with a pause before each.
+/// Uses the sample app `name` as a person would, with a pause before each action. See `act` in
+/// `src/sample/user_tests.blood` for what an action can be.
 priv fn record_bug(name: str, actions: Vec<str>, pause_ms: u64, profile: str, file: str)
     needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
     fails { relive.cdp.Error, std.Malformed, std.json.Bad, std.sys.IoError } {
@@ -36,13 +37,14 @@ priv fn record_bug(name: str, actions: Vec<str>, pause_ms: u64, profile: str, fi
     while !browser.call(session, "Runtime.evaluate", ready)?.contains("completehttp:") {
         settle(mut recorder, mut browser, 20)?
     }
-    for script in actions {
+    let done = 0
+    for action in actions {
         settle(mut recorder, mut browser, pause_ms)?
-        browser.send(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(script)}}")?
+        done += relive.sample.act(mut browser, session, action)?
     }
     settle(mut recorder, mut browser, 1700)?
     // Fails here, and not in the replay, when the page missed an action.
-    assert recorder.recording.steps.len() == actions.len()
+    assert recorder.recording.steps.len() == done
     while recorder.recording.page is .None {
         recorder.look(mut browser)?
         settle(mut recorder, mut browser, 20)?

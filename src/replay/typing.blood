@@ -1,0 +1,57 @@
+/// Repeats typing in rich text editors with real key presses.
+namespace relive.replay
+
+/// The script that tells whether a step can be done now: it gives null until then. For steps with the
+/// mouse it gives the place to click.
+priv fn ready(step: relive.recording.Step) -> str {
+    let target = element(step.selector)
+    if step.is_typing() { return "$ENTER_EDITOR($target)" }
+    let .Some(caret) = step.caret else { return "$FIND($target)" }
+    let there = std.json.encode(caret)
+    "((el) => el?.isContentEditable ? $AIM(el, $FIND(el), $CARET(el, $there)) : $FIND(el))($target)"
+}
+
+/// What macOS does itself for some keys with Cmd. Chrome has to be told.
+priv fn commands(step: relive.recording.Step, modifiers: u64) -> str {
+    let command = match (step.value, modifiers) {
+        ("a", 4) => "\"selectAll\"",
+        ("z", 4) => "\"undo\"",
+        ("z" | "Z", 12) => "\"redo\"",
+        _ => "",
+    }
+    if command == "" { "" } else { ",\"commands\":[$command]" }
+}
+
+/// The parameters of `Input.dispatchKeyEvent` for pressing a key and for letting it go.
+priv fn key_events(step: relive.recording.Step) -> (str, str) {
+    let .Some(key) = step.key else { return ("{}", "{}") }
+    let same = "\"key\":${std.json.encode(step.value)},\"code\":${std.json.encode(key.code)},\"windowsVirtualKeyCode\":${key.key_code},\"modifiers\":${key.modifiers}"
+    let text = step.key_text()
+    let down = if text == "" { "\"type\":\"rawKeyDown\",$same${commands(step, key.modifiers)}" } else {
+        "\"type\":\"keyDown\",$same,\"text\":${std.json.encode(text)}"
+    }
+    ("{$down}", "{\"type\":\"keyUp\",$same}")
+}
+
+/// Repeats one step in the editor that has the keyboard.
+priv fn type_in_editor(mut p: Player, mut b: relive.cdp.Browser, step: relive.recording.Step)
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    let target = element(step.selector)
+    match step.kind {
+        "key" => {
+            let (down, up) = key_events(step)
+            b.send(p.session, "Input.dispatchKeyEvent", down)?
+            let _ = b.send(p.session, "Input.dispatchKeyEvent", up)?
+        }
+        "paste" => {
+            let _ = evaluate(mut p, mut b, "$PASTE($target,${std.json.encode(step.value)},${std.json.encode(step.html)})")?
+        }
+        "cut" => { let _ = evaluate(mut p, mut b, "$CUT($target)")? }
+        _ => {
+            if step.caret is .Some(caret) {
+                evaluate(mut p, mut b, "$CARET($target,${std.json.encode(caret)}).select()")?
+            }
+            let _ = b.send(p.session, "Input.insertText", "{\"text\":${std.json.encode(step.value)}}")?
+        }
+    }
+}

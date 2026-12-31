@@ -1,11 +1,13 @@
 <!doctype html>
 <meta charset="utf-8">
 <title>Search</title>
-<style>body{font:16px system-ui;max-width:30rem;margin:3rem auto}button,input{font:inherit;padding:.3rem .7rem}</style>
+<style>body{font:16px system-ui;max-width:30rem;margin:3rem auto}button,input{font:inherit;padding:.3rem .7rem}[contenteditable]{border:1px solid;min-height:1.5rem;margin:.5rem 0}</style>
 <h1>Search</h1>
 <input id="box" placeholder="Search"> <button id="profile">Profile</button>
 <button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button> <button id="rename">Rename</button> <button id="report">Report</button> <button id="tour">Tour</button> <button id="refresh">Refresh</button> <button id="greet">Greet</button> <button id="stock">Stock</button> <button id="share">Share</button> <button id="rate">Rate</button> <button id="folder">Folder</button> <button id="save">Save</button> <button id="send">Send</button> <button id="backup">Back up</button> <button id="offline">Use offline</button>
 <p id="out"></p>
+<div id="filter" contenteditable></div>
+<div id="memo" contenteditable><p>Buy <b>two</b> mugs</p><p>and a pen</p></div>
 <script>
 const get = async (path) => (await fetch(path)).json();
 // Bug 1: a slow answer to an old search arrives last and replaces the newer one.
@@ -94,6 +96,23 @@ folder.onclick = async () => {
 };
 // Not a bug, but it depends on the computer.
 send.onclick = () => { out.textContent = navigator.onLine ? "Sent" : "You are offline"; };
+// Bug 17: the filter refuses the letter after "=". Like rich text editors, it keeps its own copy of
+// the text, one element per letter, and shows only that.
+let letters = [], tag = "i";
+filter.onkeydown = (event) => {
+  event.preventDefault();
+  const before = getSelection().getRangeAt(0).cloneRange();
+  before.setStart(filter, 0);
+  let at = before.toString().length;
+  if (event.ctrlKey) tag = event.key === "b" ? "b" : "i";
+  else if (event.key === "Backspace") letters.splice(--at, 1);
+  else if (event.key.length === 1) {
+    if (letters[at - 1]?.includes("=")) throw new Error("No label fits " + letters.join(""));
+    letters.splice(at++, 0, `<${tag}>${event.key}</${tag}>`);
+  }
+  filter.innerHTML = letters.join("");
+  getSelection().collapse(filter, at);
+};
 // Bug 15: saving fails, and only a pop-up tells why.
 save.onclick = () => {
   try { user.friends.map(String); } catch (error) { alert(error + "\n(not saved)"); }
