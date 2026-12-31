@@ -88,3 +88,17 @@ test "a request without a reply is matched once, then answered ones are preferre
     assert (a.pick("GET", "/n", "") ?? 9) == 1
     assert (a.pick("GET", "/n", "") ?? 9) == 0
 }
+
+test "a page that is gone gets no replies, and the next page can ask for them" {
+    let a = Answers.new([saved("/", "", "page"), saved("/file", "", "file")])
+    a.documents = [Document { network: "new", turn: 2 }, Document { network: "frame", turn: 4 }]
+    a.pick("GET", "/file", "")
+    a.waiting = [Waiting { request: "1", network: "old", reply: 1, turn: 1 }]
+    a.arriving = [Arriving { network: "older", reply: 1, turn: 1 }, Arriving { network: "new", reply: 0, turn: 2 }]
+    a.navigated("{\"frame\":{\"id\":\"F\",\"parentId\":\"T\",\"loaderId\":\"frame\"}}")?
+    assert a.waiting.len() == 1
+    a.navigated("{\"frame\":{\"id\":\"T\",\"loaderId\":\"new\"}}")?
+    assert a.waiting.is_empty()
+    assert [w.network.clone() for w in a.arriving] == ["new"]
+    assert !a.used[1]
+}

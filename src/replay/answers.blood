@@ -14,6 +14,10 @@ pub struct Answers {
     priv waiting: Vec<Waiting>
     /// Replies that were sent, but have not reached the page yet.
     priv arriving: Vec<Arriving>
+    /// How many requests the page has made.
+    priv asked: u64
+    /// The requests for pages and frames.
+    priv documents: Vec<Document>
     /// Replies before this one are no longer expected to be asked for.
     priv expected_from: u64
 }
@@ -22,16 +26,25 @@ priv struct Waiting {
     request: str
     network: str
     reply: u64
+    /// Which request of the page this is.
+    turn: u64 = 0
 }
 
 priv struct Arriving {
     network: str
     reply: u64
+    turn: u64 = 0
+}
+
+priv struct Document {
+    network: str
+    turn: u64
 }
 
 pub fn Answers.new(move responses: Vec<relive.recording.Response>, started_wall_ms: u64 = 0) -> Answers {
     let used = Vec.filled(responses.len(), false)
-    Answers { responses, used, started_wall_ms, missing: [], missing_in_time: .None, waiting: [], arriving: [], expected_from: 0 }
+    Answers { responses, used, started_wall_ms, missing: [], missing_in_time: .None, waiting: [], arriving: [],
+        asked: 0, documents: [], expected_from: 0 }
 }
 
 /// The index of the reply for a request. A request that was not recorded gets the reply of one
@@ -99,12 +112,15 @@ pub fn Answers.ask(mut a: Answers, mut b: relive.cdp.Browser, session: str, para
     let id = event.field("requestId")?.as_str()?
     let network = event.str_or("networkId", "")?
     a.forget(network) // A redirect arrived, and the same request goes on.
+    a.asked += 1
+    let turn = a.asked
+    if event.str_or("resourceType", "")? == "Document" { a.documents.push(Document { network: network.clone(), turn }) }
     let request = event.field("request")?
     let picked = a.pick(
         request.str_or("method", "GET")?, request.str_or("url", "")?, request.str_or("postData", "")?)
     match picked {
         // Without an answer, the page cancels it as it did before.
-        .Some(reply) => if !a.responses[reply].unanswered { a.waiting.push(Waiting { request: id, network, reply }) }
+        .Some(reply) => if !a.responses[reply].unanswered { a.waiting.push(Waiting { request: id, network, reply, turn }) }
         .None => refuse(mut b, session, id)?
     }
 }
@@ -130,6 +146,19 @@ pub fn Answers.arrived(mut a: Answers, params: str) fails { std.json.Bad } {
 
 priv fn Answers.forget(mut a: Answers, network: str) {
     a.arriving = [w.clone() for w in a.arriving if w.network != network]
+}
+
+/// Handles `Page.frameNavigated`. A new page took the place of the old one, which gets no replies any
+/// more. The new page may ask for them again.
+pub fn Answers.navigated(mut a: Answers, params: str) fails { std.json.Bad } {
+    let frame = std.json.Cursor.new(std.bytes.of_str(params)).field("frame")?
+    if frame.str_or("parentId", "")? != "" { return }
+    let loader = frame.str_or("loaderId", "")?
+    let from = 0
+    for d in a.documents { if d.network == loader { from = d.turn } }
+    for w in a.waiting { if w.turn < from { a.used[w.reply] = false } }
+    a.waiting = [w.clone() for w in a.waiting if w.turn >= from]
+    a.arriving = [w.clone() for w in a.arriving if w.turn >= from]
 }
 
 /// Whether the page has asked for a reply from before `at_ms` that has not reached it yet.
@@ -160,7 +189,7 @@ pub fn Answers.give_up(mut a: Answers, step: u64) {
 pub fn Answers.send_due(mut a: Answers, mut b: relive.cdp.Browser, session: str, s: Sockets, now_ms: u64, hurry: bool)
     fails { relive.cdp.Error } {
     while a.take_due(s, s.step, now_ms, hurry) is .Some(due) {
-        if due.network != "" { a.arriving.push(Arriving { network: due.network.clone(), reply: due.reply }) }
+        if due.network != "" { a.arriving.push(Arriving { network: due.network.clone(), reply: due.reply, turn: due.turn }) }
         let saved = a.responses[due.reply]
         if saved.failed {
             refuse(mut b, session, due.request)?
