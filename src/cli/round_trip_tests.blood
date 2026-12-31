@@ -153,7 +153,7 @@ test "a replay happens on the recorded day, in the recorded time zone and langua
         let r = relive.recording.load(file)?
         let age_ms = std.time.wall_ns() / 1_000_000 - r.started_wall_ms
         assert age_ms > 0 && age_ms < 60_000
-        assert r.time_zone != "" && r.locale != ""
+        assert r.time_zone != "" && r.locale != "" && !r.languages.is_empty()
         // Noon on 28 February 2024 in London is already 29 February on Kiritimati.
         r.started_wall_ms = 1_709_121_600_000
         r.time_zone = "Pacific/Kiritimati"

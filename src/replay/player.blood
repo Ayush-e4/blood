@@ -33,6 +33,8 @@ pub struct Player {
     priv dialogs: Dialogs
     /// First line of every script error seen, in order.
     pub errors: Vec<str>
+    /// How many of `errors` came before the last step.
+    pub errors_before: u64
     /// What the page showed when last checked.
     pub page: Vec<str>
     priv started: u64
@@ -71,12 +73,12 @@ pub fn Player.start(mut b: relive.cdp.Browser, session: str, recording: relive.r
     let offset = recording.started_wall_ms - std.time.wall_ns() / 1_000_000
     let clock = std.json.encode(relive.recording.clock_script(offset))
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$clock}")?
-    let online = std.json.encode(online_script(recording.online))
-    b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$online}")?
+    let user = std.json.encode(user_script(recording))
+    b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$user}")?
     let started = std.sys.Clock.now()
     b.send(session, "Page.navigate", "{\"url\":${std.json.encode(recording.start_url)}}")?
     Player {
-        session: session.clone(), errors: [], page: [], started, lag_ms: 0, active_at: started, hurry: false, typing_in: "", answer: .None,
+        session: session.clone(), errors: [], errors_before: 0, page: [], started, lag_ms: 0, active_at: started, hurry: false, typing_in: "", answer: .None,
         answers: Answers.new(recording.responses.clone(), std.num.max(recording.started_wall_ms, 0).to_u64()),
         sockets: Sockets.new(recording.sockets.clone()),
         dialogs: Dialogs.new(recording.dialogs.clone()),
@@ -103,6 +105,7 @@ priv fn handle(mut p: Player, mut b: relive.cdp.Browser, event: relive.cdp.Messa
     match event.method {
         "Fetch.requestPaused" => p.answers.ask(mut b, p.session, event.body)?,
         "Network.loadingFinished" | "Network.loadingFailed" => p.answers.arrived(event.body)?,
+        "Page.frameNavigated" => p.answers.navigated(event.body)?,
         "Runtime.bindingCalled" => hear_socket(mut b, p.session, mut p.sockets, event.body)?,
         "Page.javascriptDialogOpening" => p.dialogs.opened(event.body)?,
         "Runtime.exceptionThrown" => p.errors.push(relive.record.exception_line(event.body)?),
@@ -132,10 +135,11 @@ pub fn Player.run(mut p: Player, mut b: relive.cdp.Browser, time: u64)
             }
         }
         let at = p.now_ms()
-        p.answers.send_due(mut b, p.session, p.sockets.step, at, p.hurry)?
+        let quiet = std.sys.Clock.now() - p.active_at > QUIET
+        if quiet && excuse(mut p.sockets, mut p.answers, at) { p.active_at = std.sys.Clock.now() }
+        p.answers.send_due(mut b, p.session, p.sockets, at, p.hurry)?
         p.dialogs.send_due(mut b, p.session, at)?
-        let patient = std.sys.Clock.now() - p.active_at < QUIET
-        if deliver(mut b, p.session, mut p.sockets, at, patient)? { p.active_at = std.sys.Clock.now() }
+        if deliver(mut b, p.session, mut p.sockets, p.answers, at)? { p.active_at = std.sys.Clock.now() }
     }
 }
 
@@ -226,6 +230,7 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
     if step.kind == "rightclick" { evaluate(mut p, mut b, "$NO_MENU($target)")? }
     while p.now_ms() < step.at_ms { p.run(mut b, MILLI)? }
     p.lag_ms += p.now_ms() - step.at_ms
+    p.errors_before = p.errors.len()
     match step.kind {
         "click" | "rightclick" => click(p.session, mut b, point, step)?,
         "input" | "select" => {
@@ -269,7 +274,7 @@ pub fn Player.finish(mut p: Player, mut b: relive.cdp.Browser, recording: relive
             }
             p.look(mut b)?
         }
-        match judge(recording, p.errors, p.dialogs.seen, p.page) {
+        match judge(recording, p.errors, p.dialogs.seen, p.page, p.errors_before) {
             .SameBug(_) | .SamePage => return,
             _ => p.run(mut b, 5 * TICK)?,
         }

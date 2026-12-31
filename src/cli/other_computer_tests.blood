@@ -1,0 +1,70 @@
+/// Replays on a computer with other settings or another connection to the internet.
+namespace relive.cli
+
+@tag("chrome") @timeout(ms: 60000)
+test "the page is online if it was online when recorded" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        record_bug("search", ["send.click()"], 150, folder.join("profile")?, file)?
+        assert try_run(["replay", file.clone(), "--headless"])?.code == DONE
+        // Now the recording says the opposite of what is true for this computer.
+        let saved = relive.recording.load(file)?
+        let other = if saved.online { "You are offline" } else { "Sent" }
+        saved.online = !saved.online
+        saved.save(file)?
+        let outcome = try_run(["replay", file, "--headless"])?
+        assert outcome.text.contains("Only in the replay:\n    $other\n")
+        assert outcome.code == DIFFERENT
+    }
+}
+
+priv fn text_reply(url: str, kind: str, text: str) -> relive.recording.Response {
+    relive.recording.Response {
+        method: "GET", url: url.clone(), post_data: "", failed: false, status: 200,
+        headers: [relive.recording.Header { name: "Content-Type", value: kind.clone() }],
+        body_base64: std.enc.base64_str(std.bytes.of_str(text), .Standard), at_ms: 0, after_step: 0,
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "not even a shared worker reaches a server that is still on" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        let shop = relive.sample.Sample.open("search")?
+        defer shop.close()
+        let saved = relive.recording.Recording.new(shop.url())
+        saved.responses = [
+            text_reply(shop.url(), "text/html",
+                "<script>new SharedWorker('ask.js').port.onmessage = ({ data }) => { throw new Error(data); };</script>"),
+            text_reply("${shop.url()}ask.js", "text/javascript",
+                "onconnect = ({ ports: [page] }) => fetch('/api/total').then(() => page.postMessage('Reached'), () => page.postMessage('Nobody there'));"),
+        ]
+        saved.errors = ["Error: Nobody there"]
+        saved.save(file)?
+        assert try_run(["replay", file, "--headless"])?.text.contains("Same bug again: Error: Nobody there")
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a page gets the recorded languages, and the recorded day from everything that tells the time" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        let saved = relive.recording.Recording.new("http://localhost/")
+        saved.started_wall_ms = 1_709_121_600_000
+        saved.time_zone = "Pacific/Kiritimati"
+        saved.locale = "de-DE"
+        saved.languages = ["de-DE", "ja"]
+        saved.responses = [text_reply("http://localhost/", "text/html", "<script>const day = new Intl.DateTimeFormat();
+            throw new Error([navigator.language, navigator.languages, day.format(), [undefined].map(day.format),
+                day.formatToParts()[0].value, window.Temporal?.Now.plainDateISO() ?? '2024-02-29', day.format(1e12)]);</script>")]
+        saved.errors = ["Error: de-DE,de-DE,ja,29.2.2024,29.2.2024,29,2024-02-29,9.9.2001"]
+        saved.save(file)?
+        assert try_run(["replay", file, "--headless"])?.text == "Same bug again: ${saved.errors[0]}\n"
+    }
+}

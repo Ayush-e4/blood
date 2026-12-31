@@ -93,6 +93,8 @@ pub struct Recording {
     pub started_wall_ms: i64
     pub time_zone: str
     pub locale: str
+    /// The languages the browser told the page that the user prefers. Empty in older files.
+    pub languages: Vec<str> = []
     /// Whether the browser told the page that it was online.
     pub online: bool = true
     /// Size of the page's window in page pixels, or 0 if unknown.
@@ -105,6 +107,8 @@ pub struct Recording {
     /// First line of every script error, in order. Errors that the page only logged count too.
     pub errors: Vec<str>
     pub last_error_ms: u64
+    /// When each of `errors` happened. Empty in older files.
+    pub error_times: Vec<u64> = []
     /// Every WebSocket the page opened, in order.
     pub sockets: Vec<Socket>
     /// Decides the random numbers pages get.
@@ -120,6 +124,12 @@ pub fn Recording.new(start_url: str) -> Recording {
         started_wall_ms: 0, time_zone: "", locale: "",
         steps: [], responses: [], errors: [], last_error_ms: 0, sockets: [], seed: 1,
     }
+}
+
+pub fn Recording.add_error(mut r: Recording, move line: str, at_ms: u64) {
+    r.errors.push(move line)
+    r.error_times.push(at_ms)
+    r.last_error_ms = at_ms
 }
 
 /// What a pop-up said, on one line. Empty if it only asked whether to leave the page.

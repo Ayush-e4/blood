@@ -41,22 +41,29 @@ priv fn wait_for(mut a: Answers, url: str) {
     }
 }
 
-priv fn due(mut a: Answers, step: u64, now_ms: u64, hurry: bool) -> str {
-    match a.take_due(step, now_ms, hurry) {
+priv fn due(mut a: Answers, s: Sockets, now_ms: u64, hurry: bool = false) -> str {
+    match a.take_due(s, s.step, now_ms, hurry) {
         .Some(found) => found.request
         .None => ""
     }
+}
+
+/// No sockets, only a step.
+priv fn at_step(step: u64) -> Sockets {
+    let s = Sockets.new([])
+    s.step = step
+    s
 }
 
 test "replies wait for their step and time, and keep their order" {
     let a = race()
     wait_for(mut a, "/a")
     wait_for(mut a, "/ab")
-    assert due(mut a, 1, 900, false) == ""
-    assert due(mut a, 2, 50, false) == ""
-    assert due(mut a, 2, 900, false) == "/ab"
-    assert due(mut a, 2, 300, false) == ""
-    assert due(mut a, 0, 0, true) == "/a"
+    assert due(mut a, at_step(1), 900) == ""
+    assert due(mut a, at_step(2), 50) == ""
+    assert due(mut a, at_step(2), 900) == "/ab"
+    assert due(mut a, at_step(2), 300) == ""
+    assert due(mut a, at_step(0), 0, true) == "/a"
 }
 
 test "a slow page is behind until it asks, or until relive gives up" {
@@ -64,7 +71,7 @@ test "a slow page is behind until it asks, or until relive gives up" {
     assert a.behind(0)
     wait_for(mut a, "/")
     assert a.behind(1)
-    assert due(mut a, 1, 0, false) == "/"
+    assert due(mut a, at_step(1), 0) == "/"
     assert !a.behind(1)
     assert a.behind(2)
     a.give_up(2)
@@ -73,9 +80,9 @@ test "a slow page is behind until it asks, or until relive gives up" {
 
 test "a reply is on its way until Chrome reports its arrival" {
     let a = Answers.new([])
-    a.arriving = ["7.1", "7.2"]
+    a.arriving = [Arriving { network: "7.1", reply: 0 }, Arriving { network: "7.2", reply: 0 }]
     a.arrived("{\"requestId\":\"7.1\"}")?
-    assert a.arriving == ["7.2"]
+    assert [w.network.clone() for w in a.arriving] == ["7.2"]
     a.arrived("{\"requestId\":\"7.2\"}")?
     assert a.arriving.is_empty()
 }
@@ -87,4 +94,18 @@ test "a request without a reply is matched once, then answered ones are preferre
     assert (a.pick("GET", "/n", "") ?? 9) == 0
     assert (a.pick("GET", "/n", "") ?? 9) == 1
     assert (a.pick("GET", "/n", "") ?? 9) == 0
+}
+
+test "a page that is gone gets no replies, and the next page can ask for them" {
+    let a = Answers.new([saved("/", "", "page"), saved("/file", "", "file")])
+    a.documents = [Document { network: "new", turn: 2 }, Document { network: "frame", turn: 4 }]
+    a.pick("GET", "/file", "")
+    a.waiting = [Waiting { request: "1", network: "old", reply: 1, turn: 1 }]
+    a.arriving = [Arriving { network: "older", reply: 1, turn: 1 }, Arriving { network: "new", reply: 0, turn: 2 }]
+    a.navigated("{\"frame\":{\"id\":\"F\",\"parentId\":\"T\",\"loaderId\":\"frame\"}}")?
+    assert a.waiting.len() == 1
+    a.navigated("{\"frame\":{\"id\":\"T\",\"loaderId\":\"new\"}}")?
+    assert a.waiting.is_empty()
+    assert [w.network.clone() for w in a.arriving] == ["new"]
+    assert !a.used[1]
 }
