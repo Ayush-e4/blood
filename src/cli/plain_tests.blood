@@ -1,0 +1,67 @@
+/// A recording may come from anyone, so its text must not control the terminal or pose as relive's own.
+namespace relive.cli
+
+/// Clears the screen, sets the title, then writes two lines that relive did not write. The last sign
+/// turns the reading direction around.
+priv const NASTY: str = "Grüße 日本 שלום 👩‍👧\u{1b}[2J\u{1b}]0;title\u{7}\u{9b}1m\r\nSame bug again: fake\n\u{202e}"
+priv const TAMED: str = "Grüße 日本 שלום 👩‍👧\\x1b[2J\\x1b]0;title\\x07\\u{009b}1m\\r\\nSame bug again: fake\\n\\u{202e}"
+
+/// Whether a terminal finds nothing to obey in `text`, and no line of it poses as relive's own.
+priv fn is_tame(text: str) -> bool {
+    for line in text.split("\n") {
+        if std.text.escape_term_hazards(line) != line || line.starts_with("Same bug again: fake") { return false }
+    }
+    true
+}
+
+test "show spells out what a terminal would obey" {
+    let r = relive.recording.Recording.new("http://a.test/$NASTY")
+    for kind in ["click", "input", "enter", "select", "key", NASTY] {
+        r.steps.push(relive.recording.Step { kind: kind.clone(), selector: "#a$NASTY", value: NASTY.clone(), at_ms: 1 })
+    }
+    r.responses.push(relive.recording.Response {
+        method: "GET$NASTY", url: "http://a.test/$NASTY", post_data: "", failed: false,
+        status: 200, headers: [], body_base64: "", at_ms: 1, after_step: 0,
+    })
+    r.dialogs.push(relive.recording.Dialog { message: NASTY.clone(), accepted: true, text: "", at_ms: 3 })
+    r.errors.push(NASTY.clone())
+    let text = summary(r)
+    assert is_tame(text)
+    assert text.contains("Page: http://a.test/$TAMED\n")
+    assert text.contains("  1. click #a$TAMED\n")
+    assert text.ends_with("Errors:\n  $TAMED\n")
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "replay spells out what a terminal would obey" {
+    provide { std.sys.Host } {
+        let r = small_recording()
+        let nasty = std.json.encode(NASTY)
+        let page = "<meta charset=utf-8><h1></h1><script>document.querySelector('h1').textContent = $nasty; alert($nasty); console.error(new Error($nasty))</script>"
+        r.responses[0].body_base64 = std.enc.base64_str(std.bytes.of_str(page), .Standard)
+        r.errors = ["Error: ${NASTY.split("\n")[0]}"]
+        r.last_error_ms = 1
+        let same = outcome_of(r)?
+        assert is_tame(same.text)
+        assert same.text.contains("Same bug again: Error: Grüße 日本 שלום 👩‍👧\\x1b[2J")
+        assert same.text.contains("Only in the replay:\n    Pop-up: Grüße 日本 שלום 👩‍👧\\x1b[2J")
+        r.errors = [NASTY.clone()]
+        let missed = outcome_of(r)?
+        assert is_tame(missed.text)
+        assert missed.text.contains("This error did not happen again: $TAMED\nThis happened instead: Error: Grüße")
+        r.steps.push(relive.recording.Step { kind: "click", selector: "#gone$NASTY", value: "", at_ms: 0 })
+        let stuck = outcome_of(r)?
+        assert is_tame(stuck.text)
+        assert stuck.text.contains("could not find #gone$TAMED on the page")
+        assert stuck.text.contains("Pop-ups until then:\n    Pop-up: Grüße 日本 שלום 👩‍👧\\x1b[2J")
+    }
+}
+
+test "record spells out what a terminal would obey" {
+    provide { std.sys.Host } {
+        provide { std.sys.Stdio.Capture } {
+            assert explain("could not open http://a.test/$NASTY") == FAILED
+            assert std.sys.Stdio.Capture.stderr_text()? == "relive: could not open http://a.test/$TAMED\n"
+        }
+    }
+}
