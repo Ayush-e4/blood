@@ -1,4 +1,4 @@
-/// The scripts that find elements and fill in fields during a replay.
+/// The scripts that prepare the page, find elements and fill in fields during a replay.
 namespace relive.replay
 
 /// Called with a selector from the recording. Returns its element, or null. ` >>> ` goes into the
@@ -41,3 +41,14 @@ pub const DONE_TYPING: str = r#"((el) => {
 
 /// Called with an element. Moves the keyboard to the field.
 pub const FOCUS: str = r#"((el) => { el.focus(); return true; })"#
+
+/// Tells the page that it is online, or not, whatever this computer is. Chrome cannot do that.
+priv const ONLINE_TEMPLATE: str = r#"(() => {
+  Object.defineProperty(Navigator.prototype, "onLine", { configurable: true, enumerable: true, get: () => ONLINE });
+  for (const kind of ["online", "offline"]) {
+    addEventListener(kind, (event) => { if (event.isTrusted) event.stopImmediatePropagation(); }, true);
+  }
+})()"#
+
+/// The script to run in every page before the app's own code.
+pub fn online_script(online: bool) -> str { ONLINE_TEMPLATE.replace("ONLINE", "$online") }
