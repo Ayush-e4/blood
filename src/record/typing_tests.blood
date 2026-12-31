@@ -62,6 +62,33 @@ test "fields inside an editor and next to it stay normal fields" {
         let steps = typed("$TEXT; memo.insertAdjacentHTML('beforeend', '<span contenteditable=false><input id=size></span>')", [
             "size.focus()", "type 7", "press Enter",
         ])?
-        assert steps == ["input 7", "enter", "change enter"]
+        assert steps == ["input 7", "press Enter", "change enter"]
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "outside editors, a key is a step if it does more than write" {
+    provide { std.sys.Host } {
+        let steps = typed("document.body.innerHTML = '<textarea id=memo></textarea><input id=code><select id=size><option>S<option>M</select>'; code.onkeydown = (event) => { if (event.key === '7') event.preventDefault(); }", [
+            "press Control+k", "press g",
+            "memo.focus()", "press Backspace", "type a", "press Shift+Enter", "press Backspace", "press Escape", "press Control+c", "press Shift",
+            "code.focus()", "type 47", "press Tab", "press ArrowDown",
+        ])?
+        assert steps == [
+            "press k 2", "press g",
+            "press Backspace", "input a", "press Enter 8", "input a", "input a", "press Escape", "change",
+            "input 4", "press 7", "press Tab", "change", "select M",
+        ]
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "one click or key is one step, however long the page works on it" {
+    provide { std.sys.Host } {
+        let slow = "const work = () => { const end = performance.now() + 120; while (performance.now() < end); }"
+        let steps = typed("$slow; document.body.innerHTML = '<label id=yes>Yes, I agree to all of this<input id=box type=checkbox></label><form id=form><input id=name><button id=go>Go</button></form>'; yes.onclick = work; document.getElementById('name').onkeydown = work; form.onsubmit = (event) => event.preventDefault()", [
+            "click yes", "document.getElementById('name').focus()", "press Enter", "go.focus()", "press  ", "press Enter", "click go",
+        ])?
+        assert steps == ["click", "press Enter", "press", "press Enter", "click"]
     }
 }

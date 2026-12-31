@@ -1,0 +1,34 @@
+/// Repeats clicks with a real mouse.
+namespace relive.replay
+
+/// Where to click, in page pixels.
+@derive(Copy)
+priv struct Point { x: f64, y: f64 }
+
+/// Presses or releases the keys held during a click. Some apps listen to these keys themselves.
+priv fn hold(session: str, mut b: relive.cdp.Browser, modifiers: u64, down: bool) fails { relive.cdp.Error } {
+    let held = if down { 0 } else { modifiers }
+    let keys: Vec<(str, u64, u64)> = [
+        ("Control", 17, relive.recording.CONTROL), ("Alt", 18, relive.recording.ALT),
+        ("Meta", 91, relive.recording.META), ("Shift", 16, relive.recording.SHIFT),
+    ]
+    for (name, code, bit) in keys {
+        if modifiers / bit % 2 == 0 { continue }
+        if down { held += bit } else { held -= bit }
+        let kind = if down { "rawKeyDown" } else { "keyUp" }
+        let key = "\"key\":\"$name\",\"code\":\"${name}Left\",\"windowsVirtualKeyCode\":$code"
+        b.send(session, "Input.dispatchKeyEvent", "{\"type\":\"$kind\",$key,\"modifiers\":$held}")?
+    }
+}
+
+priv fn click(session: str, mut b: relive.cdp.Browser, at: Point, step: relive.recording.Step) fails { relive.cdp.Error } {
+    let place = "\"x\":${at.x},\"y\":${at.y},\"modifiers\":${step.held()}"
+    let button = if step.kind == "rightclick" { "right" } else { "left" }
+    b.send(session, "Input.dispatchMouseEvent", "{\"type\":\"mouseMoved\",$place}")?
+    hold(session, mut b, step.held(), true)?
+    for kind in ["mousePressed", "mouseReleased"] {
+        let params = "{\"type\":\"$kind\",$place,\"button\":\"$button\",\"clickCount\":${step.nth()}}"
+        b.send(session, "Input.dispatchMouseEvent", params)?
+    }
+    hold(session, mut b, step.held(), false)?
+}

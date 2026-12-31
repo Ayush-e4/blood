@@ -9,7 +9,8 @@ priv fn ticket_bug() -> Vec<str> {
         "{ $order; $name; input.value = 'Ada'; input.dispatchEvent(new Event('input', { bubbles: true, composed: true })) }",
         "{ $order; const seat = order.querySelector('select'); seat.value = 'Balcony'; seat.dispatchEvent(new Event('input', { bubbles: true, composed: true })) }",
         "click document.querySelector('ticket-order').shadowRoot.querySelector('button')",
-        "{ $order; $name; input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true })) }",
+        "click (() => { $order; $name; return input; })()",
+        "press Enter",
     ]
 }
 
@@ -28,7 +29,7 @@ test "steps inside nested web components are repeated" {
         assert steps.contains("1. type \"Ada\" in html > body:nth-of-type(1) > $field\n")
         assert steps.contains("2. choose \"Balcony\" in html > body:nth-of-type(1) > ticket-order:nth-of-type(1) >>> [id=\"seat\"]\n")
         assert steps.contains("3. click html > body:nth-of-type(1) > ticket-order:nth-of-type(1) >>> [id=\"add\"]\n")
-        assert steps.contains("4. press Enter in html > body:nth-of-type(1) > $field\n")
+        assert steps.contains("5. press Enter in html > body:nth-of-type(1) > $field\n")
     }
 }
 
@@ -49,6 +50,26 @@ test "lists, sliders and fields that the user leaves tell the page the same agai
         assert relive.recording.load(file)?.errors == [bug.clone()]
         let outcome = try_run(["replay", file, "--headless"])?
         assert outcome.text.contains("Same bug again: $bug")
+        assert outcome.code == DONE
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "keys that change a field tell the page only once" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move folder)
+        let file = folder.join("bug.relive")?
+        let wish = "document.querySelector('ticket-wish').shadowRoot"
+        record_bug("tickets", [
+            "click $wish.getElementById('price')", "press ArrowRight",
+            "click $wish.getElementById('note')", "type a", "press Enter",
+            "click $wish.getElementById('mail')", "type b", "press Tab",
+        ], 300, folder.join("profile")?, file)?
+        let bug = "Error: Cannot save: input  51 , change  51 , input  51 a, input  51 a/, change  51 a/, input  51 ba/, change  51 ba/"
+        assert relive.recording.load(file)?.errors == [bug.clone()]
+        let outcome = try_run(["replay", file, "--headless"])?
+        assert outcome.text.contains("Same bug again: ${plain(bug)}")
         assert outcome.code == DONE
     }
 }

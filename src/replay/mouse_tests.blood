@@ -1,0 +1,57 @@
+/// Checks how clicks are repeated.
+namespace relive.replay
+
+/// Repeats `step` on a page with `setup`, and returns what the page has put in `log`.
+priv fn clicked(setup: str, step: relive.recording.Step) -> str
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
+    fails { relive.cdp.Error, std.json.Bad, std.sys.IoError } {
+    let profile = std.r#test.TempDir.with_prefix("relive")?
+    defer std.r#test.TempDir.close_quiet(move profile)
+    let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile.path(), true)?
+    defer browser.close()
+    let session = browser.attach()?
+    browser.call(session, "Runtime.evaluate", "{\"expression\":${std.json.encode("window.log = []; $setup")}}")?
+    let at = std.json.Cursor.new(std.bytes.of_str(ask_page(mut browser, session, ready(step, true))?))
+    if step.kind == "rightclick" { ask_page(mut browser, session, "$NO_MENU(${element(step.selector)})")? }
+    click(session, mut browser, Point { x: at.f64_or("x", 0.0)?, y: at.f64_or("y", 0.0)? }, step)?
+    // Answered only after all input before it.
+    browser.call(session, "Input.dispatchMouseEvent", "{\"type\":\"mouseMoved\",\"x\":1,\"y\":1}")?
+    ask_page(mut browser, session, "log.join(' ')")?
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "the page sees the held keys go down before the click and up after it" {
+    provide { std.sys.Host } {
+        let log = clicked(r#"document.body.innerHTML = "<button id=go>Go</button>";
+          for (const kind of ["keydown", "keyup"]) addEventListener(kind, (e) => log.push(kind, e.key, e.ctrlKey, e.shiftKey));
+          go.onclick = (e) => log.push("click", e.ctrlKey, e.shiftKey, e.altKey);"#,
+            relive.recording.Step {
+                kind: "click", selector: "#go", value: "", at_ms: 1,
+                modifiers: .Some(relive.recording.CONTROL + relive.recording.SHIFT),
+            })?
+        assert log == "\"keydown Control true false keydown Shift true true click true true false keyup Control false true keyup Shift false false\""
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "Chrome's own menu stays closed, but the page cannot tell" {
+    provide { std.sys.Host } {
+        let step = relive.recording.Step { kind: "rightclick", selector: "#go", value: "", at_ms: 1 }
+        let page = r#"document.body.innerHTML = "<button id=go>Go</button>";
+          addEventListener("contextmenu", (e) => { log.push("contextmenu", e.button, e.defaultPrevented); window.last = e; REACT });
+          document.addEventListener("mouseup", () => log.push(last.defaultPrevented));"#
+        assert clicked(page.replace("REACT", ""), step)? == "\"contextmenu 2 false true\""
+        assert clicked(page.replace("REACT", "}); go.addEventListener('contextmenu', (e) => { log.push('stop'); window.last = e; e.stopPropagation();"), step)? == "\"stop true\""
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "the second click of a double click selects the word by itself" {
+    provide { std.sys.Host } {
+        let word = relive.recording.Caret { anchor: [0, 0, 6], focus: [0, 0, 9] }
+        let step = relive.recording.Step { kind: "click", selector: "p", value: "", at_ms: 1, count: .Some(2), caret: .Some(word) }
+        let log = clicked(r#"document.body.innerHTML = "<div contenteditable><p>Hello big world</p></div>";
+          for (const kind of ["mouseup", "dblclick"]) addEventListener(kind, () => log.push(kind, String(getSelection()).trim()), true);"#, step)?
+        assert log == "\"mouseup big dblclick big\""
+    }
+}

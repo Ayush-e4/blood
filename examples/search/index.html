@@ -4,7 +4,7 @@
 <style>body{font:16px system-ui;max-width:30rem;margin:3rem auto}button,input{font:inherit;padding:.3rem .7rem}[contenteditable]{border:1px solid;min-height:1.5rem;margin:.5rem 0}</style>
 <h1>Search</h1>
 <input id="box" placeholder="Search"> <button id="profile">Profile</button>
-<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button> <button id="rename">Rename</button> <button id="report">Report</button> <button id="tour">Tour</button> <button id="refresh">Refresh</button> <button id="greet">Greet</button> <button id="stock">Stock</button> <button id="share">Share</button> <button id="rate">Rate</button> <button id="folder">Folder</button> <button id="save">Save</button> <button id="send">Send</button> <button id="backup">Back up</button> <button id="offline">Use offline</button> <button id="more">More</button> <button id="letter">Letter</button>
+<button id="edit">Edit</button> <button id="job">Run job</button> <button id="renew">Renew</button> <button id="rename">Rename</button> <button id="report">Report</button> <button id="tour">Tour</button> <button id="refresh">Refresh</button> <button id="greet">Greet</button> <button id="stock">Stock</button> <button id="share">Share</button> <button id="rate">Rate</button> <button id="folder">Folder</button> <button id="save">Save</button> <button id="send">Send</button> <button id="backup">Back up</button> <button id="offline">Use offline</button> <button id="more">More</button> <button id="letter">Letter</button> <button id="photo">Photo</button> <button id="team">Team</button>
 <p id="out"></p>
 <div id="filter" contenteditable></div>
 <div id="memo" contenteditable><p>Buy <b>two</b> mugs</p><p>and a pen</p></div>
@@ -155,4 +155,62 @@ letter.onclick = () => {
     throw new Error("Cannot sign: " + inner.getElementById("paper").contentDocument.body.textContent);
   };
 };
+// Bug 20: a photo cannot be liked with a double click. Like many apps, it is only shown if no second
+// click follows. From the first click on, it never holds still.
+let shown = 0, showing;
+photo.onclick = () => {
+  photo.animate([{ translate: "0 -5px" }, { translate: "0 5px" }], { duration: 300, direction: "alternate", iterations: Infinity });
+  clearTimeout(showing);
+  showing = setTimeout(() => { out.textContent = "Shown " + ++shown; }, 1500);
+};
+photo.ondblclick = () => {
+  clearTimeout(showing);
+  throw new Error("Cannot like a photo that was shown " + shown + " times");
+};
+// Bug 21: removing people fails. The menu opens with a right click. Ctrl chooses several people, Shift
+// all between two. Each click draws all of them anew.
+team.onclick = () => {
+  const names = ["Ann", "Bo", "Cy", "Di"];
+  let chosen = [], last = 0;
+  const draw = () => {
+    out.innerHTML = names.map((name, i) => `<button name="${name}">${chosen.includes(i) ? "+" : ""}${name}</button>`).join("");
+    [...out.children].forEach((person, i) => {
+      person.onclick = ({ ctrlKey, shiftKey }) => {
+        if (shiftKey) chosen = names.map((_, at) => at).filter((at) => (at - i) * (at - last) <= 0);
+        else chosen = ctrlKey ? [...chosen, i] : [i];
+        last = i;
+        draw();
+      };
+      person.oncontextmenu = (event) => {
+        event.preventDefault();
+        out.insertAdjacentHTML("beforeend", '<p><button id="remove">Remove</button>');
+        remove.onclick = () => { throw new Error("Cannot remove " + chosen.map((at) => names[at]).join(", ")); };
+      };
+    });
+  };
+  draw();
+};
+// Bug 22: writing to Bo fails. All of it works with keys: "c" opens the chat, the arrow keys choose who
+// gets the message, Escape starts again and Enter sends it.
+addEventListener("keydown", ({ key, target }) => {
+  if (key !== "c" || target !== document.body) return;
+  const names = ["Ann", "Bo", "Cy"];
+  let to = 0;
+  out.innerHTML = '<textarea id="chat"></textarea> <span id="to">Ann</span>';
+  // The letter that opened the chat should not be in it.
+  setTimeout(() => chat.focus());
+  chat.onkeydown = (event) => {
+    if (event.key === "Escape") { to = 0; chat.value = ""; }
+    if (event.key === "ArrowDown") to++;
+    window.to.textContent = names[to];
+    if (event.key !== "Enter" || event.shiftKey) return;
+    event.preventDefault();
+    if (to === 1) throw new Error("Cannot send " + JSON.stringify(chat.value));
+    out.textContent = "Sent to " + names[to];
+  };
+  // Bug 23: like many older pages, it looks for names when a key comes up, which fails for "bo".
+  chat.onkeyup = ({ key, keyCode }) => {
+    if (chat.value === "bo") throw new Error("Cannot find a name after " + key + " " + keyCode);
+  };
+});
 </script>

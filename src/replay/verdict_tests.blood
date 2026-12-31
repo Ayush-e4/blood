@@ -79,7 +79,7 @@ test "an error after the last step is the bug, whatever else the page shows" {
 }
 
 /// One click at 50 ms, and these errors at these times.
-priv fn clicked(errors: Vec<str>, times: Vec<u64>) -> relive.recording.Recording {
+priv fn with_errors(errors: Vec<str>, times: Vec<u64>) -> relive.recording.Recording {
     let r = recorded([], ["You rated 5"])
     r.steps = [relive.recording.Step { kind: "click", selector: "#a", value: "", at_ms: 50 }]
     for i in 0..errors.len() { r.add_error(errors[i].clone(), times[i]) }
@@ -87,9 +87,9 @@ priv fn clicked(errors: Vec<str>, times: Vec<u64>) -> relive.recording.Recording
 }
 
 test "an error that was there before the last step is not the bug" {
-    let noise = clicked(["blocked", "blocked"], [10, 60])
+    let noise = with_errors(["blocked", "blocked"], [10, 60])
     assert judge(noise, ["blocked", "blocked"], [], ["You rated 3"], 1) is .OtherPage(_)
-    let both = clicked(["blocked", "bug", "blocked"], [10, 60, 70])
+    let both = with_errors(["blocked", "bug", "blocked"], [10, 60, 70])
     if judge(both, ["blocked", "bug", "blocked"], [], ["You rated 3"], 1) is .SameBugOtherPage { error, .. } {
         assert error == "bug"
     } else {
@@ -103,7 +103,7 @@ test "an error that was there before the last step is not the bug" {
 }
 
 test "an earlier error with the same text is not the bug happening again" {
-    let r = clicked(["crash", "crash"], [10, 60])
+    let r = with_errors(["crash", "crash"], [10, 60])
     assert judge(r, ["crash"], [], ["You rated 5"], 1) is .NotSeen(_)
     assert judge(r, ["crash", "crash"], [], ["You rated 5"], 1) is .SameBug(_)
     // One that came a little too early still counts.

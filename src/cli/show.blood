@@ -2,14 +2,23 @@
 namespace relive.cli
 
 priv fn describe(step: relive.recording.Step) -> str {
+    let held = relive.recording.held_keys(step.held())
     match step.kind {
-        "click" => "click ${step.selector}",
+        // The first click of a double click may have put something else under the mouse.
+        "click" => if step.nth() > 1 { "${held}click ${step.selector} right after that" } else { "${held}click ${step.selector}" },
+        "clicks" => match step.nth() {
+            2 => "${held}double-click ${step.selector}",
+            3 => "${held}triple-click ${step.selector}",
+            _ => "${held}click ${step.selector} x${step.nth()}",
+        },
+        "rightclick" => "${held}right-click ${step.selector}",
         "input" => "type ${std.json.encode(step.value)} in ${step.selector}",
         "type" => "type ${step.value} in ${step.selector}",
         "select" => {
             let chosen = [std.json.encode(choice) for choice in step.choices ?? [step.value.clone()]]
             "choose ${if chosen.is_empty() { "nothing" } else { std.text.join(chosen, ", ") }} in ${step.selector}"
         }
+        "press" => "press ${step.value} in ${step.selector}",
         "enter" => "press Enter in ${step.selector}",
         other => "$other ${step.selector}",
     }
@@ -17,22 +26,22 @@ priv fn describe(step: relive.recording.Step) -> str {
 
 /// The whole report for one recording.
 pub fn summary(r: relive.recording.Recording) -> str {
-    let out = "Page: ${r.start_url}\n\nSteps:\n"
+    let out = "Page: ${plain(r.start_url)}\n\nSteps:\n"
     let actions = r.actions()
-    for i in 0..actions.len() { out.push("  ${i + 1}. ${describe(actions[i])}\n") }
+    for i in 0..actions.len() { out.push("  ${i + 1}. ${plain(describe(actions[i]))}\n") }
     out.push("\nReplies:\n")
     for reply in r.responses {
         let status = if reply.unanswered { "no reply" } else if reply.failed { "failed" } else { "${reply.status}" }
-        out.push("  $status ${reply.method} ${reply.url}\n")
+        out.push("  $status ${plain("${reply.method} ${reply.url}")}\n")
     }
     if !r.dialogs.is_empty() { out.push("\nPop-ups:\n") }
     for dialog in r.dialogs {
         let answer = if dialog.accepted { "accepted" } else { "cancelled" }
-        out.push("  $answer ${std.json.encode(dialog.message)}\n")
+        out.push("  $answer ${plain(std.json.encode(dialog.message))}\n")
     }
     out.push("\nErrors:\n")
     if r.errors.is_empty() { out.push("  none\n") }
-    for error in r.errors { out.push("  $error\n") }
+    for error in r.errors { out.push("  ${plain(error)}\n") }
     out
 }
 

@@ -6,9 +6,13 @@ namespace relive.replay
 priv fn ready(step: relive.recording.Step, still: bool) -> str {
     let target = element(step.selector)
     if step.is_typing() { return "$ENTER_EDITOR($target)" }
+    if step.kind == "press" { return "$MOVE_KEYBOARD($target)" }
     let .Some(caret) = step.caret else { return "$FIND($target,$IN_PAGE,$still)" }
     let there = std.json.encode(caret)
-    "(async (el, inPage) => el?.isContentEditable ? $AIM(el, inPage, await $FIND(el,inPage,$still), $CARET(el, $there)) : $FIND(el,inPage,$still))($target,$IN_PAGE)"
+    // Such a click selects what is around it. Any other one ends where the mouse was released.
+    let inside = step.nth() > 1 || step.kind == "rightclick"
+    let event = if step.kind == "rightclick" { "contextmenu" } else { "click" }
+    "(async (el, inPage) => el?.isContentEditable ? $AIM(el, inPage, await $FIND(el,inPage,$still), $CARET(el, $there), '$event', $inside) : $FIND(el,inPage,$still))($target,$IN_PAGE)"
 }
 
 /// Repeats a change of a field.
@@ -41,12 +45,12 @@ priv fn key_events(step: relive.recording.Step) -> (str, str) {
     ("{$down}", "{\"type\":\"keyUp\",$same}")
 }
 
-/// Repeats one step in the editor that has the keyboard.
-priv fn type_in_editor(mut p: Player, mut b: relive.cdp.Browser, step: relive.recording.Step)
+/// Repeats one step with the keyboard, which is already in the right place.
+priv fn type_keys(mut p: Player, mut b: relive.cdp.Browser, step: relive.recording.Step)
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     let target = element(step.selector)
     match step.kind {
-        "key" => {
+        "key" | "press" => {
             let (down, up) = key_events(step)
             b.send(p.session, "Input.dispatchKeyEvent", down)?
             let _ = b.send(p.session, "Input.dispatchKeyEvent", up)?
