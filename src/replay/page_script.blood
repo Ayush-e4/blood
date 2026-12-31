@@ -65,6 +65,7 @@ pub const DONE_TYPING: str = r#"((el) => {
 /// Called with an element. Moves the keyboard to the field.
 pub const FOCUS: str = r#"((el) => { el.focus(); return true; })"#
 
+<<<<<<< HEAD
 /// Tells the page whether it is online and which languages the user prefers, whatever is true for this
 /// computer. Chrome cannot do that.
 priv const USER_TEMPLATE: str = r#"(() => {
@@ -75,6 +76,27 @@ priv const USER_TEMPLATE: str = r#"(() => {
     tell("languages", () => languages);
     tell("language", () => languages[0]);
   }
+=======
+/// Called with an element. Keeps Chrome's own menu closed at the next right click, because it would be
+/// in the way. The page comes first: it may only open its menu if nobody has stopped the event yet.
+pub const NO_MENU: str = r#"((el) => {
+  const page = el.ownerDocument.defaultView;
+  page.addEventListener("contextmenu", (event) => {
+    const stop = () => event.preventDefault();
+    page.addEventListener("contextmenu", stop, { once: true });
+    setTimeout(() => page.removeEventListener("contextmenu", stop));
+    for (const name of ["stopPropagation", "stopImmediatePropagation"]) {
+      const usual = event[name];
+      event[name] = () => { usual.call(event); stop(); };
+    }
+  }, { capture: true, once: true });
+  return true;
+})"#
+
+/// Tells the page that it is online, or not, whatever this computer is. Chrome cannot do that.
+priv const ONLINE_TEMPLATE: str = r#"(() => {
+  Object.defineProperty(Navigator.prototype, "onLine", { configurable: true, enumerable: true, get: () => ONLINE });
+>>>>>>> feat/double-click
   for (const kind of ["online", "offline"]) {
     addEventListener(kind, (event) => { if (event.isTrusted) event.stopImmediatePropagation(); }, true);
   }
