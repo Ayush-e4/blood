@@ -73,8 +73,10 @@ python3 examples/cart/server.py
 - In rich text editors, text or files dropped with the mouse, pasted files, and undo or formatting from
   Chrome's own menu are not repeated. Shortcuts such as Cmd+B only work if the replay runs on the same
   kind of system as the recording.
-- Frames that show another site are not recorded, and reach no server in a replay. In other frames,
-  random numbers are not repeated
+- Dragging, clicks with the middle mouse button and moving the mouse over something are not repeated, so
+  menus that only open under the mouse are not found
+- Frames that show another site are not recorded, and reach no server in a replay. Sandboxed
+  frames get new random numbers
 - WebSockets of workers and requests of shared workers are not repeated
 - Server-sent events, file uploads and extra tabs are not recorded
 - Service workers are not installed, so bugs in offline modes and push messages cannot be recorded

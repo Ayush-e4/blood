@@ -18,8 +18,13 @@ priv const CATCH_UP: u64 = 2_000 * MILLI
 /// How much later than recorded an error or the final page may come.
 priv const GRACE_MS: u64 = 2_000
 
-/// Answers once the page has shown what it got and has nothing else to do.
-priv const IDLE: str = "new Promise((done) => requestIdleCallback(() => done(true), { timeout: 500 }))"
+/// How early to get ready for the next one of several quick clicks, so that it comes in time.
+priv const HEAD_START_MS: u64 = 100
+
+/// Answers once the page has shown what it got and has nothing else to do, or after `limit_ms`.
+priv fn idle(limit_ms: u64) -> str {
+    "new Promise((done) => requestIdleCallback(() => done(true), { timeout: $limit_ms }))"
+}
 
 pub struct Player {
     priv session: str
@@ -43,10 +48,6 @@ pub struct Player {
     priv typing_in: str
 }
 
-/// Where to click, in page pixels.
-@derive(Copy)
-priv struct Point { x: f64, y: f64 }
-
 /// Opens the recorded page.
 pub fn Player.start(mut b: relive.cdp.Browser, session: str, recording: relive.recording.Recording) -> Player
     needs { std.sys.Clock } fails { relive.cdp.Error } {
@@ -55,7 +56,7 @@ pub fn Player.start(mut b: relive.cdp.Browser, session: str, recording: relive.r
     b.call(session, "Network.enable", "{}")?
     b.call(session, "Network.setCacheDisabled", "{\"cacheDisabled\":true}")?
     b.call(session, "Runtime.addBinding", "{\"name\":\"$SOCKET_BINDING\"}")?
-    let random = std.json.encode(relive.recording.random_script(recording.seed))
+    let random = std.json.encode(relive.recording.random_script(recording.seed, recording.random_by_place))
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$random}")?
     let no_worker = std.json.encode(relive.recording.NO_SERVICE_WORKER)
     b.call(session, "Page.addScriptToEvaluateOnNewDocument", "{\"source\":$no_worker}")?
@@ -185,31 +186,24 @@ priv fn evaluate(mut p: Player, mut b: relive.cdp.Browser, script: str) -> Optio
 priv fn element(selector: str) -> str { "$LOOK_UP(${std.json.encode(selector)})" }
 
 /// Waits until the step can be done, and tells where to click for it. A target that never holds still
-/// is taken as it is after a while.
+/// is taken as it is after a while, or at once if the click belongs to the one before.
 priv fn find(mut p: Player, mut b: relive.cdp.Browser, step: relive.recording.Step) -> Point
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     let began = std.sys.Clock.now()
+    let still = step.is_click()
     p.hurry = false
     while std.sys.Clock.now() - began < FIND_LIMIT {
-        if evaluate(mut p, mut b, ready(step, step.kind == "click" && !p.hurry))? is .Some(found) {
+        if evaluate(mut p, mut b, ready(step, still && !p.hurry))? is .Some(found) {
             p.hurry = false
             if step.is_typing() { return Point { x: 0.0, y: 0.0 } }
             let point = std.json.Cursor.new(std.bytes.of_str(found))
             return Point { x: point.f64_or("x", 0.0)?, y: point.f64_or("y", 0.0)? }
         }
+        if step.nth() > 1 { still = false }
         p.hurry = std.sys.Clock.now() - began > HOLD_LIMIT
         p.run(mut b, 2 * TICK)?
     }
     fail relive.cdp.Error { message: "could not find ${step.selector} on the page" }
-}
-
-priv fn click(p: Player, mut b: relive.cdp.Browser, at: Point) fails { relive.cdp.Error } {
-    let place = "\"x\":${at.x},\"y\":${at.y}"
-    b.send(p.session, "Input.dispatchMouseEvent", "{\"type\":\"mouseMoved\",$place}")?
-    for kind in ["mousePressed", "mouseReleased"] {
-        let params = "{\"type\":\"$kind\",$place,\"button\":\"left\",\"clickCount\":1}"
-        b.send(p.session, "Input.dispatchMouseEvent", params)?
-    }
 }
 
 priv fn press_enter(p: Player, mut b: relive.cdp.Browser) fails { relive.cdp.Error } {
@@ -221,18 +215,24 @@ priv fn press_enter(p: Player, mut b: relive.cdp.Browser) fails { relive.cdp.Err
 /// Repeats one step at its moment.
 pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.recording.Step)
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
-    wait_for_turn(mut p, mut b, step.at_ms)?
-    if step.kind == "click" || step.kind == "enter" || step.is_command() { evaluate(mut p, mut b, IDLE)? }
+    // An app may count the clicks itself, and only waits a moment for the next one.
+    let quick = step.nth() > 1
+    wait_for_turn(mut p, mut b, if quick && step.at_ms > HEAD_START_MS { step.at_ms - HEAD_START_MS } else { step.at_ms })?
+    if step.is_click() || step.kind == "enter" || step.is_command() {
+        evaluate(mut p, mut b, idle(if quick { HEAD_START_MS / 2 } else { 500 }))?
+    }
     if p.typing_in != "" && (step.kind != "input" || step.selector != p.typing_in) {
         evaluate(mut p, mut b, "$DONE_TYPING(${element(p.typing_in)})")?
         p.typing_in = ""
     }
     let point = find(mut p, mut b, step)?
     let target = element(step.selector)
+    if step.kind == "rightclick" { evaluate(mut p, mut b, "$NO_MENU($target)")? }
+    while p.now_ms() < step.at_ms { p.run(mut b, MILLI)? }
     p.lag_ms += p.now_ms() - step.at_ms
     p.errors_before = p.errors.len()
     match step.kind {
-        "click" => click(p, mut b, point)?,
+        "click" | "rightclick" => click(p.session, mut b, point, step)?,
         "input" | "select" => {
             if step.kind == "input" { p.typing_in = step.selector.clone() }
             evaluate(mut p, mut b, "$FILL($target,${std.json.encode(step.value)})")?
