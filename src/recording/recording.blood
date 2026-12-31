@@ -32,6 +32,7 @@ pub struct Response {
 pub struct Step {
     /// `click`, `input`, `select` or `enter`.
     pub kind: str
+    /// CSS. ` >>> ` between two selectors means "inside that element's shadow root".
     pub selector: str
     pub value: str
     pub at_ms: u64

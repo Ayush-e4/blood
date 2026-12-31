@@ -146,13 +146,16 @@ priv fn evaluate(mut p: Player, mut b: relive.cdp.Browser, script: str) -> Optio
     .None
 }
 
+/// The script that gives the element for `selector`.
+priv fn element(selector: str) -> str { "$LOOK_UP(${std.json.encode(selector)})" }
+
 /// Waits for the element to appear.
 priv fn find(mut p: Player, mut b: relive.cdp.Browser, selector: str) -> Point
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     let began = std.sys.Clock.now()
     p.hurry = false
     while std.sys.Clock.now() - began < FIND_LIMIT {
-        if evaluate(mut p, mut b, "$FIND(${std.json.encode(selector)})")? is .Some(found) {
+        if evaluate(mut p, mut b, "$FIND(${element(selector)})")? is .Some(found) {
             let point = std.json.Cursor.new(std.bytes.of_str(found))
             p.hurry = false
             return Point { x: point.f64_or("x", 0.0)?, y: point.f64_or("y", 0.0)? }
@@ -183,20 +186,20 @@ pub fn Player.play(mut p: Player, mut b: relive.cdp.Browser, step: relive.record
     needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
     wait_for_turn(mut p, mut b, step.at_ms)?
     if p.typing_in != "" && (step.kind != "input" || step.selector != p.typing_in) {
-        evaluate(mut p, mut b, "$DONE_TYPING(${std.json.encode(p.typing_in)})")?
+        evaluate(mut p, mut b, "$DONE_TYPING(${element(p.typing_in)})")?
         p.typing_in = ""
     }
     let point = find(mut p, mut b, step.selector)?
-    let selector = std.json.encode(step.selector)
+    let target = element(step.selector)
     p.lag_ms += p.now_ms() - step.at_ms
     match step.kind {
         "click" => click(p, mut b, point)?,
         "input" | "select" => {
             if step.kind == "input" { p.typing_in = step.selector.clone() }
-            evaluate(mut p, mut b, "$FILL($selector,${std.json.encode(step.value)})")?
+            evaluate(mut p, mut b, "$FILL($target,${std.json.encode(step.value)})")?
         }
         "enter" => {
-            evaluate(mut p, mut b, "$FOCUS($selector)")?
+            evaluate(mut p, mut b, "$FOCUS($target)")?
             press_enter(p, mut b)?
         }
         other => fail relive.cdp.Error { message: "this file has an unknown step '$other'" },

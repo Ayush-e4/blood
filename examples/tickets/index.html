@@ -1,0 +1,40 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Tickets</title>
+<style>body{font:16px system-ui;max-width:30rem;margin:3rem auto}</style>
+<h1>Tickets</h1>
+<ticket-order></ticket-order>
+<script>
+const STYLE = "<style>button,input,select{font:inherit;padding:.3rem .7rem}</style>";
+
+customElements.define("text-field", class extends HTMLElement {
+  connectedCallback() {
+    this.attachShadow({ mode: "open" }).innerHTML = STYLE + `<label>${this.title} <input id="value"></label>`;
+  }
+  get value() { return this.shadowRoot.querySelector("#value").value; }
+});
+
+customElements.define("ticket-order", class extends HTMLElement {
+  async connectedCallback() {
+    const root = this.attachShadow({ mode: "open" });
+    root.innerHTML = STYLE + `<p><text-field title="Phone"></text-field></p>
+      <p><text-field title="Name"></text-field></p>
+      <p><select id="seat"></select> <button id="add">Add a ticket</button> <span id="count">0</span></p>
+      <p id="out">Press Enter in a field to order</p>`;
+    const [seat, add, count, out] = ["seat", "add", "count", "out"].map((id) => root.getElementById(id));
+    let name = "";
+    const field = root.querySelector("[title=Name]");
+    field.addEventListener("input", () => { name = field.value; });
+    add.onclick = () => { count.textContent = Number(count.textContent) + 1; };
+    const seats = await (await fetch("/api/seats")).json();
+    seat.append(...seats.map((each) => new Option(each.name)));
+    root.addEventListener("keydown", ({ key }) => {
+      if (key !== "Enter") return;
+      if (!name || count.textContent === "0") { out.textContent = "Fill in your name and add a ticket"; return; }
+      // The bug: seats that are sold out have no price.
+      const { price } = seats[seat.selectedIndex];
+      out.textContent = name + " pays " + (price.toFixed(2) * count.textContent).toFixed(2);
+    });
+  }
+});
+</script>

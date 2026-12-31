@@ -4,26 +4,36 @@ namespace relive.record
 /// The function the script calls to reach relive.
 pub const BINDING: str = "__relive_step"
 
+/// A selector is normal CSS, or several joined by ` >>> `, which means "inside that element's open
+/// shadow root". Closed shadow roots cannot be seen from here, so their component is named instead.
 pub const CAPTURE_SCRIPT: str = r#"(() => {
   if (window.top !== window) return;
-  const unique = (s) => { try { return document.querySelectorAll(s).length === 1; } catch { return false; } };
+  // The component around an element inside a shadow root, or null.
+  const hostOf = (el) => { const root = el.getRootNode(); return root instanceof ShadowRoot ? root.host : null; };
   const selectorOf = (el) => {
+    const root = el.getRootNode(), host = hostOf(el), outside = host ? selectorOf(host) + " >>> " : "";
+    const unique = (s) => { try { return root.querySelectorAll(s).length === 1; } catch { return false; } };
     for (const name of ["data-testid", "data-test", "id", "name", "aria-label"]) {
       const value = el.getAttribute(name);
       const s = value && "[" + name + "=" + JSON.stringify(value) + "]";
-      if (s && unique(s)) return s;
+      if (s && unique(s)) return outside + s;
     }
     const parts = [];
     for (let at = el; at && at !== document.documentElement; at = at.parentElement) {
-      const same = at.parentElement ? [...at.parentElement.children].filter((c) => c.tagName === at.tagName) : [at];
+      const same = at.parentNode ? [...at.parentNode.children].filter((c) => c.tagName === at.tagName) : [at];
       parts.unshift(at.tagName.toLowerCase() + ":nth-of-type(" + (same.indexOf(at) + 1) + ")");
     }
-    return ["html", ...parts].join(" > ");
+    return outside + [host ? ":host" : "html", ...parts].join(" > ");
   };
   const report = (kind, el, value = "") => window.__relive_step(JSON.stringify(
     { kind, selector: selectorOf(el), value, at_ms: 0 }));
   const ticks = (el) => ["checkbox", "radio", "file"].includes(el.type);
-  let enteredAt = -1e9, label = null, labelAt = -1e9;
+  const isInside = (el, host) => !!el && (hostOf(el) === host || isInside(hostOf(el), host));
+  // An icon is often a component of its own, inside the button that people mean.
+  const buttonAround = (el) => el && (el.closest("button,a") || buttonAround(hostOf(el)));
+  // Text given to a component sits in a slot, which has no size and so cannot be clicked.
+  const sized = (el) => el.tagName === "SLOT" ? sized(el.parentElement || hostOf(el)) : el;
+  let enteredAt = -1e9, label = null, labelAt = -1e9, field = null, fieldAt = -1e9;
   addEventListener("click", (event) => {
     const now = performance.now(), hit = event.composedPath()[0];
     if (!(hit instanceof Element)) return;
@@ -31,16 +41,23 @@ pub const CAPTURE_SCRIPT: str = r#"(() => {
     if (event.isTrusted && event.detail === 0 && now - enteredAt < 50) return;
     if (label && now - labelAt < 50 && label.control === hit) return;
     label = hit.closest("label"); labelAt = now;
-    report("click", hit.closest("button,a,input,select,textarea,label,[role=button]") || hit);
+    report("click", hit.closest("button,a,input,select,textarea,label,[role=button]")
+      || buttonAround(hostOf(hit)) || sized(hit));
   }, true);
-  addEventListener("input", ({ target }) => {
+  addEventListener("input", (event) => {
+    const now = performance.now(), target = event.composedPath()[0];
+    if (!(target instanceof Element)) return;
+    // Components often repeat the event of the field inside them.
+    if (now - fieldAt < 50 && isInside(field, target)) return;
+    field = target; fieldAt = now;
     if (target.tagName === "SELECT") report("select", target, target.value);
     else if (target.isContentEditable) report("input", target, target.textContent);
     else if ("value" in target && !ticks(target)) report("input", target, target.value);
   }, true);
   addEventListener("keydown", (event) => {
-    if (event.key !== "Enter" || event.target.tagName !== "INPUT") return;
+    const target = event.composedPath()[0];
+    if (event.key !== "Enter" || target.tagName !== "INPUT") return;
     enteredAt = performance.now();
-    report("enter", event.target);
+    report("enter", target);
   }, true);
 })()"#

@@ -1,0 +1,44 @@
+/// Checks how selectors from a recording are looked up in a page.
+namespace relive.replay
+
+/// A page where the same id is used in the document and in two nested shadow roots.
+priv const PAGE: str = r#"document.body.innerHTML = `<p id=a class=page></p><p title='it"s' id=quote></p><p title="x >>> y" id=arrow></p>`;
+  const outer = arrow.attachShadow({ mode: "open" });
+  outer.innerHTML = "<div id=a class=outer></div>";
+  outer.firstChild.attachShadow({ mode: "open" }).innerHTML = "<div><b id=a class=inner></b></div>";
+  document.body.lastChild.after(Object.assign(document.createElement("p"), { id: "closed" }));
+  document.getElementById("closed").attachShadow({ mode: "closed" }).innerHTML = "<b></b>";"#
+
+/// The class or id of the element found for `selector`, or "none".
+priv fn found(mut b: relive.cdp.Browser, session: str, selector: str) -> str
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    let script = "((el) => el ? el.className || el.id : 'none')(${element(selector)})"
+    let reply = b.call(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(script)}}")?
+    std.json.Cursor.new(std.bytes.of_str(reply)).field("result")?.str_or("value", "")?
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "looks elements up in the document and inside shadow roots" {
+    provide { std.sys.Host } {
+        let profile = std.r#test.TempDir.with_prefix("relive")?
+        defer std.r#test.TempDir.close_quiet(move profile)
+        let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile.path(), true)?
+        defer browser.close()
+        let session = browser.attach()?
+        browser.call(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(PAGE)}}")?
+        assert found(mut browser, session, "#a")? == "page"
+        assert found(mut browser, session, "html > body:nth-of-type(1) > p:nth-of-type(1)")? == "page"
+        assert found(mut browser, session, "#arrow >>> #a")? == "outer"
+        assert found(mut browser, session, "#arrow >>> #a >>> :host > div:nth-of-type(1) > b")? == "inner"
+        // Quoted text is never taken apart.
+        assert found(mut browser, session, "[title=\"x >>> y\"]")? == "arrow"
+        assert found(mut browser, session, "[title='x >>> y'] >>> #a")? == "outer"
+        assert found(mut browser, session, "[title=\"it\\\"s\"]")? == "quote"
+        assert found(mut browser, session, "[title='it\"s']")? == "quote"
+        // Never the element before the arrow, when what comes after it is not there.
+        assert found(mut browser, session, "#arrow >>> #gone")? == "none"
+        assert found(mut browser, session, "#gone >>> #a")? == "none"
+        assert found(mut browser, session, "#a >>> #a")? == "none"
+        assert found(mut browser, session, "#closed >>> b")? == "none"
+    }
+}

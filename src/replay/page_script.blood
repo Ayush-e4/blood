@@ -1,9 +1,20 @@
 /// The scripts that find elements and fill in fields during a replay.
 namespace relive.replay
 
-/// Called with a selector. Returns the middle of the element, or null if it is not ready.
-pub const FIND: str = r#"((selector) => {
-  const el = document.querySelector(selector);
+/// Called with a selector from the recording. Returns its element, or null. ` >>> ` goes into the
+/// shadow root of the element before it, but means nothing inside quotes.
+pub const LOOK_UP: str = r#"((selector) => {
+  let root = document, el = null;
+  const parts = / >>> ((?:"(?:\\[^]|[^"\\])*"|'(?:\\[^]|[^'\\])*'|\\[^]|(?! >>> )[^"'\\])+)/g;
+  for (const [, part] of (" >>> " + selector).matchAll(parts)) {
+    el = root?.querySelector(part);
+    root = el?.shadowRoot;
+  }
+  return el ?? null;
+})"#
+
+/// Called with an element or null. Returns the middle of the element, or null if it is not ready.
+pub const FIND: str = r#"((el) => {
   if (!el || el.disabled) return null;
   el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
   const box = el.getBoundingClientRect();
@@ -11,22 +22,22 @@ pub const FIND: str = r#"((selector) => {
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 })"#
 
-/// Called with a selector and a value. Changes the field the way one key press would.
-pub const FILL: str = r#"((selector, value) => {
-  const el = document.querySelector(selector);
+/// Called with an element and a value. Changes the field the way one key press would.
+pub const FILL: str = r#"((el, value) => {
   el.focus();
   if (el.isContentEditable) el.textContent = value;
   else Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, value);
-  el.dispatchEvent(new Event("input", { bubbles: true }));
+  // Unlike a change event, an input event is also seen outside the component it happens in.
+  el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
   if (el.tagName === "SELECT") el.dispatchEvent(new Event("change", { bubbles: true }));
   return true;
 })"#
 
-/// Called with a selector. Says that typing in the field is finished, as leaving it would.
-pub const DONE_TYPING: str = r#"((selector) => {
-  document.querySelector(selector)?.dispatchEvent(new Event("change", { bubbles: true }));
+/// Called with an element or null. Says that typing in the field is finished, as leaving it would.
+pub const DONE_TYPING: str = r#"((el) => {
+  el?.dispatchEvent(new Event("change", { bubbles: true }));
   return true;
 })"#
 
-/// Called with a selector. Moves the keyboard to the field.
-pub const FOCUS: str = r#"((selector) => { document.querySelector(selector).focus(); return true; })"#
+/// Called with an element. Moves the keyboard to the field.
+pub const FOCUS: str = r#"((el) => { el.focus(); return true; })"#

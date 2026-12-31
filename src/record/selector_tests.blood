@@ -1,0 +1,139 @@
+/// Uses small pages with a real mouse and keyboard, and checks which elements the steps name.
+namespace relive.record
+
+priv fn evaluate_json(mut b: relive.cdp.Browser, session: str, script: str) -> str
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    let source = std.json.encode("JSON.stringify($script)")
+    let reply = b.call(session, "Runtime.evaluate", "{\"expression\":$source}")?
+    std.json.Cursor.new(std.bytes.of_str(reply)).field("result")?.str_or("value", "")?
+}
+
+/// Clicks the middle of the element that the script `target` gives.
+priv fn click_on(mut b: relive.cdp.Browser, session: str, target: str)
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    let script = "((box) => [box.x + box.width / 2, box.y + box.height / 2])($target.getBoundingClientRect())"
+    let at = std.json.decode<Vec<f64>>(evaluate_json(mut b, session, script)?)?
+    for kind in ["mousePressed", "mouseReleased"] {
+        let params = "{\"type\":\"$kind\",\"x\":${at[0]},\"y\":${at[1]},\"button\":\"left\",\"clickCount\":1}"
+        b.call(session, "Input.dispatchMouseEvent", params)?
+    }
+}
+
+/// Types into the element that the script `target` gives, and presses Enter there.
+priv fn type_in(mut b: relive.cdp.Browser, session: str, target: str, text: str)
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    evaluate_json(mut b, session, "$target.focus()")?
+    b.call(session, "Input.insertText", "{\"text\":${std.json.encode(text)}}")?
+    let key = "\"key\":\"Enter\",\"code\":\"Enter\",\"windowsVirtualKeyCode\":13"
+    b.call(session, "Input.dispatchKeyEvent", "{\"type\":\"keyDown\",$key,\"text\":\"\\r\"}")?
+    let _ = b.call(session, "Input.dispatchKeyEvent", "{\"type\":\"keyUp\",$key}")?
+}
+
+/// Opens an empty page, runs `setup` in it and starts reporting steps.
+priv fn open_page(mut b: relive.cdp.Browser, setup: str) -> str
+    needs { std.sys.Clock } fails { relive.cdp.Error } {
+    let session = b.attach()?
+    let shadow = "const shadow = (host, html, mode = 'open') => { const root = host.attachShadow({ mode }); root.innerHTML = html; return root; }"
+    let script = "window.steps = []; window.__relive_step = (step) => steps.push(JSON.parse(step)); $shadow; $setup; $CAPTURE_SCRIPT"
+    b.call(session, "Runtime.evaluate", "{\"expression\":${std.json.encode(script)}}")?
+    session
+}
+
+priv fn steps_so_far(mut b: relive.cdp.Browser, session: str) -> Vec<str>
+    needs { std.sys.Clock } fails { relive.cdp.Error, std.json.Bad } {
+    let list = "steps.map((step) => [step.kind, step.selector, step.value].join(' ').trim())"
+    std.json.decode<Vec<str>>(evaluate_json(mut b, session, list)?)?
+}
+
+/// Opens a page with `setup`, clicks each of `clicks`, types in each of `fields`, and lists the steps.
+priv fn steps_on(setup: str, clicks: Vec<str>, fields: Vec<str>) -> Vec<str>
+    needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process }
+    fails { relive.cdp.Error, std.json.Bad, std.sys.IoError } {
+    let profile = std.r#test.TempDir.with_prefix("relive")?
+    defer std.r#test.TempDir.close_quiet(move profile)
+    let browser = relive.cdp.Browser.launch(relive.cdp.find_chrome()?, profile.path(), true)?
+    defer browser.close()
+    let session = open_page(mut browser, setup)?
+    for target in clicks { click_on(mut browser, session, target)? }
+    for target in fields { type_in(mut browser, session, target, "hi")? }
+    steps_so_far(mut browser, session)?
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "steps on a normal page keep their plain selectors" {
+    provide { std.sys.Host } {
+        let steps = steps_on(r#"document.body.innerHTML = `<button id=go><b id=icon>Go</b></button>
+          <p><label id=agree>Agree <input type=checkbox></label></p>
+          <ul><li>One</li><li id=two>Two</li></ul><input name=code>`;
+          two.removeAttribute("id"); window.two = document.querySelectorAll("li")[1];"#,
+            ["icon", "agree", "two"], ["document.querySelector('[name=code]')"])?
+        assert steps == [
+            "click [id=\"go\"]", "click [id=\"agree\"]",
+            "click html > body:nth-of-type(1) > ul:nth-of-type(1) > li:nth-of-type(2)",
+            "input [name=\"code\"] hi", "enter [name=\"code\"]",
+        ]
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "names elements within their own shadow root" {
+    provide { std.sys.Host } {
+        // The page has an element with each id too, and the first bold text is not the one meant.
+        let steps = steps_on(r#"document.body.innerHTML =
+          "<button id=go>No</button><input id=box><x-form id=one></x-form><x-form id=two></x-form>";
+          for (const host of [one, two]) {
+            const root = shadow(host, "<p><i><b>a</b></i></p><i><b>b</b></i><button id=go>Go</button><x-field></x-field>");
+            shadow(root.querySelector("x-field"), "<input id=box>");
+          }"#,
+            ["two.shadowRoot.querySelector('#go')", "two.shadowRoot.querySelectorAll('b')[1]"],
+            ["two.shadowRoot.querySelector('x-field').shadowRoot.querySelector('input')"])?
+        let field = "[id=\"two\"] >>> :host > x-field:nth-of-type(1) >>> [id=\"box\"]"
+        assert steps == [
+            "click [id=\"two\"] >>> [id=\"go\"]",
+            "click [id=\"two\"] >>> :host > i:nth-of-type(1) > b:nth-of-type(1)",
+            "input $field hi", "enter $field",
+        ]
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "finds the button around an icon, a slot or a label's field" {
+    provide { std.sys.Host } {
+        let steps = steps_on(r#"document.body.innerHTML =
+          "<x-text id=text>Text</x-text><p><x-button id=button>Button</x-button><p><x-tools id=tools></x-tools>";
+          shadow(text, "<slot></slot>");
+          shadow(button, "<button><slot></slot></button>");
+          const root = shadow(tools, "<button id=save><x-icon></x-icon></button><label id=agree>Agree <input type=checkbox></label><label>Size <x-size></x-size></label>");
+          shadow(root.querySelector("x-size"), "<ul><li>S</li><li id=large>L</li></ul>");
+          shadow(root.querySelector("x-icon"), "<svg width=20 height=20><rect width=20 height=20 /></svg>");"#,
+            ["text", "button", "tools.shadowRoot.querySelector('#save')", "tools.shadowRoot.querySelector('#agree')",
+                "tools.shadowRoot.querySelector('x-size').shadowRoot.querySelector('#large')"], [])?
+        assert steps == [
+            "click [id=\"text\"]",
+            "click [id=\"button\"] >>> :host > button:nth-of-type(1)",
+            "click [id=\"tools\"] >>> [id=\"save\"]",
+            "click [id=\"tools\"] >>> [id=\"agree\"]",
+            "click [id=\"tools\"] >>> :host > label:nth-of-type(2) > x-size:nth-of-type(1) >>> [id=\"large\"]",
+        ]
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a component that repeats its field's event gives one step" {
+    provide { std.sys.Host } {
+        let steps = steps_on(r#"document.body.innerHTML = "<x-field id=field></x-field>"; field.value = "";
+          shadow(field, "<input id=box>").firstChild.oninput = ({ target }) => {
+            field.value = target.value; field.dispatchEvent(new Event("input", { bubbles: true }));
+          };"#, [], ["field.shadowRoot.querySelector('input')"])?
+        assert steps == ["input [id=\"field\"] >>> [id=\"box\"] hi", "enter [id=\"field\"] >>> [id=\"box\"]"]
+    }
+}
+
+@tag("chrome") @timeout(ms: 60000)
+test "a click in a closed shadow root is a click on its host" {
+    provide { std.sys.Host } {
+        let steps = steps_on(r#"document.body.innerHTML = "<x-closed id=door></x-closed>";
+          window.inner = shadow(door, "<button>Go</button>", "closed").firstChild;"#, ["inner"], [])?
+        assert steps == ["click [id=\"door\"]"]
+    }
+}
